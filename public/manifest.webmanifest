@@ -1,0 +1,14 @@
+{
+  "name": "Skyfall — Verdant Reach",
+  "short_name": "Skyfall",
+  "description": "A 3D island battle royale. Drop in, gear up, and rise above.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#101812",
+  "theme_color": "#101812",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

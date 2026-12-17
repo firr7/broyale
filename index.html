@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1b4d" />
+    <meta name="description" content="Drop into Verdant Reach, gear up, and outlast the island in this free 3D battle royale." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <title>SKYFALL — Verdant Reach</title>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="screen-vignette"></div>
+
+    <main id="menu" class="menu-screen">
+      <header class="lobby-bar">
+        <div class="logo"><span>SKY</span>FALL</div>
+        <nav class="lobby-tabs"><span class="tab active">PLAY</span></nav>
+        <div class="lobby-info" id="lobby-info"><b>30</b> PLAYERS <i></i> <b>12</b> LOCATIONS</div>
+      </header>
+      <aside class="lobby-news">
+        <span class="news-tag">NEW</span>
+        <b>NEW MODE: VERSUS</b>
+        <p>Take on your friends — 1v1 or free for all — on Skirmish Isle, a small island of its own. Drop from the flying van!</p>
+      </aside>
+      <div class="lobby-right">
+        <div class="mode-row">
+          <button class="mode-card selected" id="solo-mode" type="button">
+            <span class="mode-art solo-art"></span><span class="mode-text"><b>SOLO</b><small>YOU VS 29</small></span><span class="mode-check">✓</span>
+          </button>
+          <button class="mode-card" id="squad-mode" type="button">
+            <span class="mode-art squad-art"></span><span class="mode-text"><b>SQUADS</b><small>UP TO 4 · FRIENDS OR AI</small></span><span class="mode-check">✓</span>
+          </button>
+          <button class="mode-card" id="versus-mode" type="button">
+            <span class="mode-art versus-art"></span><span class="mode-text"><b>VERSUS</b><small>VS FRIENDS · 1V1 · FFA</small></span><span class="mode-check">✓</span>
+          </button>
+        </div>
+        <section id="squad-lobby" class="squad-lobby hidden" aria-label="Squad lobby">
+          <div class="lobby-head">
+            <div class="lobby-title"><span id="lobby-kind">SQUAD</span><b id="squad-count">1 / 4</b></div>
+            <div class="code-box"><span>CODE</span><strong id="group-code">—</strong><button id="copy-code" type="button">COPY</button></div>
+          </div>
+          <small id="net-status" class="net-status"></small>
+          <ol id="squad-slots" class="squad-slots"></ol>
+          <div class="join-row">
+            <label for="join-code" id="join-label">JOIN A FRIEND'S SQUAD</label>
+            <div class="join-input"><input id="join-code" maxlength="7" placeholder="VR-XXXX" autocomplete="off" spellcheck="false" autocapitalize="characters" /><button id="join-button" type="button">JOIN</button></div>
+            <button id="leave-squad" class="leave-squad hidden" type="button">LEAVE SQUAD</button>
+            <small id="join-status" class="join-status">Got a code from a friend? Enter it here.</small>
+          </div>
+        </section>
+        <button id="play-button" class="play-button" type="button"><span id="play-label">PLAY</span></button>
+        <div class="menu-foot" id="menu-foot">BOTS FILL EMPTY SLOTS · VERDANT REACH</div>
+      </div>
+      <div class="menu-bottom"><span>EARLY ACCESS 0.2</span></div>
+    </main>
+
+    <div id="hud" class="hud hidden">
+      <div class="top-left">
+        <div id="phase-label" class="phase-label hidden">BUS DEPARTING</div>
+        <div id="phase-subtitle" class="phase-subtitle hidden">Choose your drop point</div>
+        <div id="squad-hud" class="squad-hud hidden"></div>
+      </div>
+            <div class="top-right">
+        <div class="mini-map"><canvas id="map-canvas" width="300" height="300"></canvas><span class="map-north">N</span><div class="map-caption"><span id="map-location">VERDANT REACH</span><span id="map-coords"></span></div></div>
+        <div class="hud-stats">
+          <div class="stat" title="Players left"><span class="stat-icon">♟</span><b id="players-alive">20</b></div>
+          <div id="storm-panel" class="stat storm-stat" title="Storm"><span class="stat-icon">◍</span><b id="storm-time">1:30</b></div>
+          <div class="stat" title="Eliminations"><span class="stat-icon">✦</span><b id="elimination-count">0</b></div>
+        </div>
+        <div class="storm-strip"><div class="storm-line"><span id="storm-label">STORM CLOSES IN</span><span id="storm-phase">PHASE 1/6</span></div><div class="storm-bar"><i id="storm-progress"></i></div><small id="storm-detail"></small></div>
+      </div>
+      <div id="bus-banner" class="bus-banner"><span class="bus-symbol">✈</span><span><b>THE BUS IS MOVING</b><small id="bus-sub">Doors open over the island</small></span><button id="drop-button" type="button">JUMP <span>SPACE</span></button></div>
+      <div id="landed-banner" class="landed-banner hidden">STEER WITH W A S D · YOU CAN LAND ON ROOFS TOO <span>↓</span></div>
+      <div id="crosshair" class="crosshair hidden" data-mode="melee">
+        <div class="ch-gun"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
+        <div class="ch-melee"><i class="paren l"></i><i class="dot"></i><i class="paren r"></i></div>
+        <div class="ch-shotgun"><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i><i class="plus h"></i><i class="plus v"></i></div>
+        <div class="ch-item"><i class="dot"></i></div>
+      </div>
+      <div id="piece-hp" class="piece-hp hidden"><b id="piece-name">WALL</b><div class="piece-track"><i id="piece-bar"></i></div><small id="piece-value">200 / 200</small></div>
+      <div id="storm-warning" class="storm-warning hidden"></div>
+      <div id="use-progress" class="use-progress hidden"><b id="use-label">DRINKING</b><div class="use-track"><i id="use-bar"></i></div><small id="use-time">0.0</small></div>
+      <div class="bottom-left">
+        <div class="vitals"><span>♥</span><div class="bar"><i id="health-bar"></i></div><b id="health-value">100</b></div>
+        <div class="vitals shield"><span>⬟</span><div class="bar"><i id="shield-bar"></i></div><b id="shield-value">0</b></div>
+      </div>
+      <div class="bottom-center">
+        <div id="interact-prompt" class="interact-prompt hidden">E &nbsp; OPEN CHEST</div>
+        <div class="build-row">
+          <div id="build-bar" class="build-bar">
+            <button data-build="wall" type="button" title="Wall (Q)"><kbd>Q</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="22" height="20" rx="1.5"/><path d="M5 16h22M16 6v20"/></svg><span>WALL</span></button>
+            <button data-build="floor" type="button" title="Floor (Z)"><kbd>Z</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 22 11 12h18l-8 10Z"/><path d="M7 17h18M16 12l-4 10"/></svg><span>FLOOR</span></button>
+            <button data-build="ramp" type="button" title="Ramp (X)"><kbd>X</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26h24V7Z"/><path d="M11 26v-5M17 26v-10M23 26v-15"/></svg><span>RAMP</span></button>
+          </div>
+          <div class="mats" title="Materials: break things with the pickaxe, 10 per build"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11 16 5l12 6-12 6Z"/><path d="M4 11v10l12 6 12-6V11M16 17v10"/></svg><b id="mats-count">0</b></div>
+        </div>
+        <div class="ammo-readout"><span class="weapon-emoji" id="weapon-glyph">⛏</span><b id="weapon-name">PICKAXE</b><small id="ammo-count">MELEE</small><span id="crouch-tag" class="crouch-tag hidden">CROUCHED</span><div class="reload-track"><i id="reload-bar"></i></div></div>
+        <div id="hotbar" class="hotbar">
+          <button class="slot pickaxe-slot active" data-slot="-1" type="button" aria-label="Pickaxe"><kbd>F</kbd><span class="glyph">⛏</span></button>
+          <span class="hotbar-gap"></span>
+          <button class="slot empty" data-slot="0" type="button" aria-label="Weapon slot 1"><kbd>1</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="1" type="button" aria-label="Weapon slot 2"><kbd>2</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="2" type="button" aria-label="Weapon slot 3"><kbd>3</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="3" type="button" aria-label="Weapon slot 4"><kbd>4</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="4" type="button" aria-label="Weapon slot 5"><kbd>5</kbd><span class="glyph"></span><small></small></button>
+        </div>
+      </div>
+      <div class="bottom-right">
+        <div id="control-hint" class="control-hint hidden">
+          <div class="ch-head"><b>CONTROLS</b><span><kbd>G</kbd> HIDE</span></div>
+          <ul>
+            <li><kbd>WASD</kbd> MOVE / STEER GLIDER</li>
+            <li><kbd>SHIFT</kbd> SPRINT</li>
+            <li><kbd>SPACE</kbd> JUMP · DROP FROM BUS</li>
+            <li><kbd>CTRL</kbd> <kbd>C</kbd> CROUCH</li>
+            <li><kbd>CLICK</kbd> FIRE · USE ITEM</li>
+            <li><kbd>RMB</kbd> AIM DOWN SIGHTS</li>
+            <li><kbd>R</kbd> RELOAD</li>
+            <li><kbd>E</kbd> PICK UP · OPEN CHEST</li>
+            <li><kbd>F</kbd> PICKAXE · BREAK THINGS FOR MATERIALS</li>
+            <li><kbd>Q</kbd> <kbd>Z</kbd> <kbd>X</kbd> BUILD WALL · FLOOR · RAMP</li>
+            <li><kbd>1-5</kbd> <kbd>WHEEL</kbd> SLOTS</li>
+            <li><kbd>TAB</kbd> INVENTORY</li>
+            <li><kbd>M</kbd> MAP</li>
+            <li><kbd>ESC</kbd> GAME MENU</li>
+          </ul>
+        </div>
+        <button id="controls-toggle" type="button" title="Show or hide the controls (G)"><kbd>G</kbd> CONTROLS</button>
+        <button id="pause-button" type="button" title="Game menu (Esc)"><kbd>ESC</kbd> <span class="pb-icon">☰</span> MENU</button>
+      </div>
+      <div id="waypoints" class="waypoints"></div>
+      <div id="damage-numbers" class="damage-numbers"></div>
+      <div id="mate-tags" class="mate-tags"></div>
+      <div id="map-overlay" class="map-overlay hidden">
+        <div class="map-panel">
+          <div class="map-head">
+            <span><b id="map-title">VERDANT REACH</b> &nbsp; CLICK TO PLACE YOUR MARKER · CLICK IT AGAIN TO REMOVE IT · M TO CLOSE</span>
+            <span class="map-actions"><button id="map-clear" type="button">REMOVE MARKER</button><button id="map-close" type="button">✕</button></span>
+          </div>
+          <canvas id="map-full" width="720" height="720"></canvas>
+          <div class="map-legend"><span><i class="lg-player"></i> YOU</span><span><i class="lg-chest"></i> CHEST</span><span><i class="lg-zone"></i> NEXT ZONE</span><span><i class="lg-storm"></i> STORM</span><span><i class="lg-bus"></i> <em id="lg-route">BUS ROUTE</em></span><span><i class="lg-house"></i> BUILDING</span><span><i class="lg-marker"></i> MARKER</span></div>
+        </div>
+      </div>
+      <div id="inventory" class="inventory hidden">
+        <div class="inv-panel">
+          <div class="inv-head"><b>INVENTORY</b><span>DRAG AN ITEM ONTO ANOTHER SLOT TO MOVE IT · DRAG IT OUT TO DROP IT · TAB TO CLOSE</span><button id="inv-close" type="button" aria-label="Close inventory">✕</button></div>
+          <div id="inv-slots" class="inv-slots"></div>
+          <div class="inv-bottom">
+            <div id="inv-detail" class="inv-detail"></div>
+            <div class="inv-side">
+              <div id="inv-ammo" class="inv-ammo"></div>
+              <div class="inv-actions"><button id="inv-equip" type="button">EQUIP</button><button id="inv-drop-one" type="button">DROP 1</button><button id="inv-drop" type="button">DROP</button></div>
+              <div id="inv-bin" class="inv-bin">⤓ &nbsp;DRAG HERE TO DROP</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="toast" class="toast"></div>
+      <div id="storm-overlay" class="storm-overlay"></div>
+      <div id="damage-flash" class="damage-flash"></div>
+      <div id="touch-controls" class="touch-controls hidden">
+        <div class="touch-move">
+          <button data-key="w" aria-label="Move forward">▲</button>
+          <div><button data-key="a" aria-label="Move left">◀</button><button data-key="s" aria-label="Move backward">▼</button><button data-key="d" aria-label="Move right">▶</button></div>
+        </div>
+        <button id="touch-fire" class="touch-action" aria-label="Fire weapon">FIRE</button>
+        <button id="touch-jump" class="touch-action" aria-label="Jump or drop">JUMP</button>
+        <button id="touch-interact" class="touch-action" aria-label="Interact">USE</button>
+        <button id="touch-aim" class="touch-action" aria-label="Aim down sights">AIM</button>
+        <button id="touch-crouch" class="touch-action" aria-label="Crouch">CRCH</button>
+        <button id="touch-reload" class="touch-action" aria-label="Reload">RLD</button>
+        <button id="touch-inv" class="touch-action" aria-label="Inventory">INV</button>
+        <button id="touch-build" class="touch-action" aria-label="Build: wall, floor, ramp">BUILD</button>
+      </div>
+    </div>
+
+    <div id="pause-menu" class="pause-menu hidden">
+      <div class="pause-panel">
+        <p class="pause-eyebrow" id="pause-eyebrow">VERDANT REACH · SOLO</p>
+        <h2 id="pause-title">GAME MENU</h2>
+        <p class="pause-note"><i></i> THE MATCH IS STILL RUNNING</p>
+        <div id="pause-main" class="pause-buttons">
+          <button id="pause-resume" class="pause-btn primary" type="button">RESUME</button>
+          <button id="pause-options" class="pause-btn" type="button">OPTIONS</button>
+          <button id="pause-exit" class="pause-btn danger" type="button">EXIT GAME</button>
+          <p id="pause-exit-note" class="pause-exit-note hidden"></p>
+        </div>
+        <div id="pause-opts" class="pause-opts hidden">
+          <label class="opt"><span>MOUSE SENSITIVITY</span><input id="opt-sens" type="range" min="0.2" max="3" step="0.05" /><output id="opt-sens-v"></output></label>
+          <label class="opt"><span>AIM SENSITIVITY</span><input id="opt-aim" type="range" min="0.2" max="1.5" step="0.05" /><output id="opt-aim-v"></output></label>
+          <label class="opt"><span>FIELD OF VIEW</span><input id="opt-fov" type="range" min="55" max="90" step="1" /><output id="opt-fov-v"></output></label>
+          <label class="opt"><span>VOLUME</span><input id="opt-vol" type="range" min="0" max="1" step="0.05" /><output id="opt-vol-v"></output></label>
+          <div class="opt"><span>INVERT LOOK (Y)</span><button id="opt-invert" class="opt-toggle" type="button">OFF</button></div>
+          <div class="opt"><span>SHOW CONTROLS AT START</span><button id="opt-hints" class="opt-toggle" type="button">OFF</button></div>
+          <div class="opt"><span>GRAPHICS</span><button id="opt-gfx" class="opt-toggle" type="button" title="Lower it if the game stutters: BALANCED and FAST draw fewer pixels">HIGH</button></div>
+          <div class="opt"><span>FULL SCREEN</span><button id="fullscreen-button" class="opt-toggle" type="button" title="Full screen also blocks browser shortcuts like Ctrl+W">OFF</button></div>
+          <div class="pause-row">
+            <button id="opts-back" class="pause-btn primary small" type="button">‹ BACK</button>
+            <button id="opts-reset" class="pause-btn small" type="button">RESET</button>
+          </div>
+        </div>
+        <p class="pause-foot"><kbd>ESC</kbd> RESUME</p>
+      </div>
+    </div>
+    <div id="result-screen" class="result-screen hidden">
+      <p class="eyebrow" id="result-eyebrow">VERDANT REACH</p>
+      <div id="result-place" class="result-place">#1</div>
+      <h2 id="result-title">ELIMINATED</h2>
+      <p id="result-copy">The island will remember.</p>
+      <button id="return-button" class="play-button" type="button"><span>RETURN TO LOBBY</span></button>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
