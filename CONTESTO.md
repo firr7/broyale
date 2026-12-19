@@ -1,0 +1,64 @@
+# Skyfall — contesto per riprendere il progetto
+
+[Repository firr7/broyale](https://github.com/firr7/broyale) · [Gioco pubblico](https://firr7.github.io/broyale/) · [Guida tecnica](SVILUPPO.md) · [Regole e comandi](README.md)
+
+## Se inizi una nuova sessione
+
+Il progetto è **Skyfall — Verdant Reach**, un battle royale 3D in terza persona per browser, installabile come PWA. Il proprietario lavora in italiano e alterna ChatGPT, Codex e Claude. L’interfaccia del gioco è in inglese. Mantieni i modelli e lo stile di Skyfall quando usi riferimenti visivi per una meccanica o una posa.
+
+1. Parti dall’ultima versione della repository. Controlla il ramo attivo, le modifiche locali, gli ultimi commit su `main` e le [pull request aperte](https://github.com/firr7/broyale/pulls). Se il codice è più recente di queste note, verifica cosa è cambiato nei moduli interessati.
+2. Leggi la richiesta corrente e apri le sezioni pertinenti di [SVILUPPO.md](SVILUPPO.md). Le verifiche aperte qui sotto non sono incarichi da avviare automaticamente.
+3. Per lavori paralleli usa rami distinti. Prima di unire le modifiche, ricontrolla `main`, conserva il lavoro altrui e prova la versione combinata. I vecchi ZIP possono contenere un `src/main.js` monolitico che sovrascriverebbe l’avvio modulare.
+
+Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l’ultima riga.
+
+> Apri firr7/broyale e leggi CONTESTO.md sul ramo main. Controlla le modifiche successive e le PR aperte che riguardano il mio lavoro. Usa SVILUPPO.md per i dettagli. Se non riesci a leggere la repository, dimmelo.
+> Oggi vorrei lavorare su …
+
+## Ultimo passaggio di consegne
+
+Stato del gioco verificato sul commit [90d3427](https://github.com/firr7/broyale/commit/90d34270ff513dc61333a86e989b302b6d8311d2) del 19 dicembre 2026. Per le novità successive consulta la [cronologia di main](https://github.com/firr7/broyale/commits/main/).
+
+- **Struttura.** La [PR 1](https://github.com/firr7/broyale/pull/1) ha separato il gioco in moduli ES e introdotto configurazioni condivise, indici spaziali e test. La [PR 2](https://github.com/firr7/broyale/pull/2) distingue i pacchetti di GitHub Pages per tentativo di pubblicazione.
+- **Lancio.** Dopo l’uscita dal bus o dal furgone c’è la caduta libera. Spazio apre il deltaplano, che si apre anche automaticamente a 55 m dal terreno o da un tetto. La caduta libera è un flag durante `gliding`, anche per i bot.
+- **Piccone.** La [PR 3](https://github.com/firr7/broyale/pull/3) conserva il modello originale. A riposo il manico attraversa la vita e sale verso destra. La sinistra resta alla base, la destra parte vicino alla testa e scorre verso la sinistra durante i colpi alternati. Le misure delle braccia vengono dal modello 3D. Il colpo dura 0,5 s e l’impatto visivo è al 30% del movimento. Danni e cadenza sono gestiti separatamente.
+- **Verificato.** 11 test automatici, build, prove locali in Chromium con bot nelle tre modalità, presa delle dita durante due colpi e cambio al fucile. [Pubblicazione riuscita](https://github.com/firr7/broyale/actions/runs/50511647711).
+- **Da verificare.** Il collegamento WebRTC reale tra due dispositivi è scaduto nell’ambiente di prova. Il test locale con trasporto simulato copre ingresso e muro condiviso. Per completare la prova reale servono due client della stessa versione, ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
+- **Prossima attività.** Nessuna funzionalità successiva concordata. Coni e materiali multipli sono assenti nella versione verificata.
+
+## Come funziona il gioco
+
+| Modalità | Mappa e partecipanti |
+| --- | --- |
+| Solo | Verdant Reach, giocatore e 29 bot |
+| Squad | Verdant Reach, squadra fino a 4 con amici o compagni IA, 30 partecipanti totali |
+| Versus | Skirmish Isle, da 2 a 8 partecipanti, tutti contro tutti, solo gli avversari IA aggiunti nella lobby |
+
+Il giocatore atterra con il piccone, raccoglie armi e cure, combatte ed evita la tempesta. Le strutture distruttibili forniscono un materiale unico per muri, pavimenti e rampe. Il gioco supporta modifiche su griglia 3×3 e crolli quando viene a mancare il sostegno.
+
+## Dove iniziare una modifica
+
+JavaScript con moduli ES, Three.js, Vite e PeerJS. Consulta [package.json](package.json) per dipendenze e comandi. I percorsi nella tabella partono da `src/`.
+
+| Ambito | File e decisioni da tenere presenti |
+| --- | --- |
+| Avvio e ciclo | `main.js` genera il mondo, carica il personaggio e avvia `engine/loop.js`. Mantieni l’avvio leggero. Il tempo della simulazione è in secondi. |
+| Partita | `match/session.js` distingue la selezione `lobbyMode` dalla modalità attiva `mode`. Ripristina lo stato del round in `match/lifecycle.js`. Verifica due partite consecutive senza ricaricare. |
+| Bilanciamento e azioni | Parti da `config/` per armi, bottino, bot, modalità, tempesta e costruzioni. Cerca la logica in `gameplay/`, `combat/`, `building/` e `ai/`. Controlla anche interfaccia e comandi touch. |
+| Personaggio | `character/avatar.js` coordina le pose, `character/skin.js` le applica allo scheletro. Per il piccone usa `character/pickaxe.js` e `config/pickaxe.js`. Il danno è in `combat/weapons.js`. |
+| Mondo | `world/generate.js` usa una generazione deterministica. Cambiare l’ordine di creazione può cambiare gli ID condivisi tra i client. Verifica collisioni, bottino e ripristino degli oggetti. |
+| Rete | L’host simula bot e tempesta. Controlla `network/lobby.js`, `network/protocol.js` e `network/sync.js`. Mantieni stabili gli indici delle armi. Per modifiche incompatibili a messaggi o ID aggiorna `NET_VERSION` in `network/session.js` e prova due client. |
+
+## Provare e pubblicare
+
+Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per installare le dipendenze e `npm run dev` per avviare Vite. Aggiungi `?offline` all’URL per i bot senza rete o `?debug&offline` per usare anche `window.__game` dopo il caricamento.
+
+- Per il codice esegui `npm test` e `npm run build`. Per modifiche visive o di gameplay usa anche `npm run test:browser` con Chromium disponibile. Per le animazioni controlla la vista da dietro e di fronte, sia da fermo sia in movimento.
+- Il [workflow](.github/workflows/main.yml) esegue test e build a ogni push su `main`, anche per la documentazione, e pubblica `dist/` su GitHub Pages. Il test Chromium è separato. Distingui sempre una PR aperta, una modifica unita a `main` e una pubblicazione riuscita.
+- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Alla revisione indicata erano `skyfall-v52` e `skyfall-net-17`.
+
+## Lasciare il progetto alla prossima chat
+
+Dopo un cambiamento significativo aggiorna **Ultimo passaggio di consegne** nello stesso ramo. Indica data, commit o PR di riferimento, comportamento cambiato, decisioni da preservare, prove effettivamente svolte, dubbi e prossimo passo concordato. Se la pubblicazione è ancora in corso, indicalo. Mantieni breve la sezione e lascia la cronologia completa a Git.
+
+Aggiorna [SVILUPPO.md](SVILUPPO.md) se cambia il modo di sviluppare e [README.md](README.md) se cambiano comandi o regole per i giocatori. [AGENTS.md](AGENTS.md) e [CLAUDE.md](CLAUDE.md) rimandano a questo file. Evita di duplicare lo stato del progetto o salvare conversazioni private e credenziali.
