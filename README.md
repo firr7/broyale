@@ -1,5 +1,7 @@
 # Skyfall — Verdant Reach
 
+**Nuova sessione con ChatGPT, Codex o Claude?** [Leggi il contesto del progetto](CONTESTO.md)
+
 **Per sviluppare il gioco** — [Guida in italiano ai moduli, ai test e alle modifiche](SVILUPPO.md)
 
 A stylized, third-person 3D battle-royale prototype built as an installable Progressive Web App. The island, trees, cabins, supply chests, gliders, and battle bus are generated in Three.js; no external game assets are required.
