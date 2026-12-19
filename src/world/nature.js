@@ -1,3 +1,4 @@
+import { districts } from '../config/districts.js';
 import * as THREE from 'three';
 import { scene } from '../engine/scene.js';
 import { ISLANDS, landEdge, locations, pads, padDistance, terrainY } from './terrain.js';
@@ -54,17 +55,27 @@ const spotFree = (x, z, gap) => {
   return true;
 };
 
+function habitat(x, z) {
+  let nearest, limit = 113 ** 2;
+  for (const p of locations) {
+    const d = (x - p.x) ** 2 + (z - p.z) ** 2;
+    if (d < limit) { nearest = p; limit = d; }
+  }
+  return nearest;
+}
+
 function makeBroadTree(x, z, s) {
   if (broadTrunks.count >= BROAD_CAP) return;
   const base = terrainY(x, z) - 0.4, yaw = random() * TAU;
   const piece = newPiece('TREE');
   placeInstance(broadTrunks, x, base, z, s, s, s, yaw);
   instancePiece(piece, broadTrunks, broadTrunks.count - 1);
+  const leaves = districts[habitat(x, z)?.name]?.leaves || ['#4b7a45', '#698f40'];
   const blobs = [[0, 7.6, 0, 3.4], [1.7, 6.6, 0.8, 2.5], [-1.4, 6.9, -1.2, 2.6]];
   for (const [ox, oy, oz, r] of blobs) {
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     placeInstance(broadCrowns, x + (ox * c + oz * sn) * s, base + oy * s, z + (-ox * sn + oz * c) * s, r * s, r * s * 0.86, r * s, random() * TAU, (random() - 0.5) * 0.3);
-    tintInstance(broadCrowns, random() < 0.5 ? '#4b7a45' : '#5f8a4c');
+    tintInstance(broadCrowns, leaves[random() < 0.5 ? 0 : 1]);
     instancePiece(piece, broadCrowns, broadCrowns.count - 1);
   }
   inPiece(piece, () => addCircleCollider(x, z, 0.62 * s + 0.1, base, base + BROAD_HEIGHT * s));
@@ -77,10 +88,11 @@ function makePine(x, z, s) {
   const piece = newPiece('TREE');
   placeInstance(pineTrunks, x, base, z, s, s, s, yaw);
   instancePiece(piece, pineTrunks, pineTrunks.count - 1);
+  const lodge = habitat(x, z)?.layout === 'lodge';
   for (let tier = 0; tier < 3; tier++) {
-    const r = (3.5 - tier * 0.95) * s, h = (5.4 - tier * 0.95) * s;
-    placeInstance(pineCones, x, base + (3.2 + tier * 2.9) * s, z, r, h, r, yaw + tier);
-    tintInstance(pineCones, tier === 2 ? '#3f6e4a' : '#2f5b40', 0.2);
+    const r = (3.5 - tier * 0.95) * s, h = (5.4 - tier * 0.95) * s * (lodge ? 1.65 : 1);
+    placeInstance(pineCones, x, base + (3.2 + tier * (lodge ? 4.7 : 2.9)) * s, z, r, h, r, yaw + tier);
+    tintInstance(pineCones, lodge ? ['#143c40', '#185546', '#297862'][tier] : tier === 2 ? '#3f6e4a' : '#2f5b40', 0.2);
     instancePiece(piece, pineCones, pineCones.count - 1);
   }
   inPiece(piece, () => addCircleCollider(x, z, 0.5 * s + 0.1, base, base + PINE_HEIGHT * s));
@@ -109,7 +121,8 @@ function makeRock(x, z, s) {
   if (rocks.count >= ROCK_CAP) return;
   const sx = 1.35 * s, sy = (0.75 + random() * 0.45) * s, sz = 1.1 * s;
   placeInstance(rocks, x, terrainY(x, z) + sy * 0.35, z, sx, sy, sz, random() * TAU, (random() - 0.5) * 0.4);
-  tintInstance(rocks, random() < 0.5 ? '#a9ab9f' : '#8e9488', 0.18);
+  const stone = random() < 0.5 ? '#a9ab9f' : '#8e9488';
+  tintInstance(rocks, districts[habitat(x, z)?.name]?.rock || stone, 0.26);
   const piece = newPiece('ROCK');
   instancePiece(piece, rocks, rocks.count - 1);
   inPiece(piece, () => addCircleCollider(x, z, Math.max(sx, sz) * 0.88, -1e9, terrainY(x, z) + sy * 1.2));
@@ -118,6 +131,8 @@ function makeRock(x, z, s) {
 
 const nearLocation = (x, z, theme, radius) => locations.some((p) => p.theme === theme && Math.hypot(x - p.x, z - p.z) < radius);
 function scatterNature() {
+  meadow(ISLANDS.main, 1300);
+  meadow(ISLANDS.arena, 160);
   // mostly scattered trees with a few small groves; pines dominate around Pinewatch, open fields around Sunmeadow
   const groves = Array.from({ length: 44 }, () => {
     const p = landSample(0.7);
@@ -191,6 +206,43 @@ function scatterNature() {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
   }
+}
+
+// A small, non-blocking fringe around the villages and in the meadows.
+// Each tuft uses five triangles. Its independent seed never affects loot.
+function meadow(isl, samples) {
+  let seed = 1936;
+  const next = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const vertices = [];
+  for (let n = 0; n < 5; n++) {
+    const a = n * 2.4, c = Math.cos(a), s = Math.sin(a);
+    vertices.push(0.35 * c - 0.21 * s, -0.2, 0.35 * s + 0.21 * c,
+      0.35 * c + 0.21 * s, -0.2, 0.35 * s - 0.21 * c,
+      0.68 * c, 0.58 + n * 0.12, 0.68 * s);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
+  const grass = new THREE.InstancedMesh(geo,
+    new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), samples * 3);
+  grass.count = 0;
+  grass.receiveShadow = true;
+  for (let n = 0; n < samples; n++) {
+    const a = TAU * next(), r = Math.sqrt(next()) * isl.coast(a);
+    const x = isl.x + r * Math.cos(a), z = isl.z + r * Math.sin(a);
+    if (landEdge(x, z) > 0.88 || pads.some(p => padDistance(p, x, z) < p.inner + 3)) continue;
+    const place = habitat(x, z);
+    const tint = place ? districts[place.name].leaves[1] : '#87a940';
+    for (let j = 0; j < 3; j++) {
+      const px = x + next() * 4 - 2, pz = z + next() * 4 - 2, s = 0.4 + next() * 0.53;
+      placeInstance(grass, px, terrainY(px, pz), pz, s, s, s, TAU * next());
+      grass.setColorAt(grass.count - 1, color.set(tint).multiplyScalar(0.48 + next() * 0.54));
+    }
+  }
+  scene.add(grass);
 }
 
 export { occluders, broadTrunks, pineTrunks, rocks, solidSpots, landSample, spotFree, bushGrid, scatterNature };

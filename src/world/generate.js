@@ -1,8 +1,10 @@
-import { THEMES, locations, cabinSites } from './terrain.js';
+import { districts } from '../config/districts.js';
+import { locations, cabinSites } from './terrain.js';
 import { random } from './random.js';
 import { makeIsland } from './islands.js';
 import { scatterNature } from './nature.js';
-import { makeBuilding, makeBlock, finalizeBuildings } from './buildings.js';
+import { crossing, square } from './streets.js';
+import { houses, makeBuilding, makeBlock, finalizeBuildings } from './buildings.js';
 import { propKit, LANDMARKS } from './landmarks.js';
 import { VILLAGE_LAYOUTS } from './layouts.js';
 import { addLoot } from './chests.js';
@@ -14,12 +16,14 @@ function makeVillages() {
   // browser-dependent number of draws, shifting every subsequent district.
   const castleLots = [{ w: 24, d: 18 }, { w: 22, d: 17 }, { w: 18, d: 15 }, { w: 21, d: 16 }];
   for (const place of locations) {
-    const theme = THEMES[place.theme];
+    const theme = districts[place.name];
     place.padX = place.x;
     place.padZ = place.z;
     place.padR = place.padInner || 46;
     if (place.layout === 'castle') {
       // the castle keeps its gates (on the axes) clear by putting its houses on the diagonals
+      place.landmarkX = place.x;
+      place.landmarkZ = place.z;
       const offset = Math.PI / 4;
       place.offset = offset;
       castleLots.forEach((size, k) => {
@@ -29,6 +33,7 @@ function makeVillages() {
         const angle = Math.atan2(place.x - x, place.z - z);
         makeBuilding(x, z, angle, { ...size, place, wallHex: theme.walls[k % theme.walls.length], roofHex: theme.roofs[Math.floor(random() * theme.roofs.length)] });
       });
+      square(place, propKit(place.x, place.z), houses);
       LANDMARKS[place.theme](place);
       continue;
     }
@@ -59,15 +64,23 @@ function makeVillages() {
         k.box(asphalt, len, 0.08, wid, lx, 0.04, lz, { collide: false });
         if (alongX) {
           for (let u = -len / 2 + 3; u < len / 2 - 2; u += 7) k.box(line, 3, 0.02, 0.35, lx + u, 0.09, lz, { collide: false });
-          for (const e of [-1, 1]) k.box(curb, len, 0.22, 0.5, lx, 0.11, lz + e * (wid / 2 + 0.25), { collide: false });
+          for (const e of [-1, 1]) {
+            const z = lz + e * (wid / 2 + 0.25);
+            if (place.theme === 'city') {
+              for (const s of [-1, 1]) k.box(curb, 59, 0.22, 0.5, s * 36.5, 0.11, z, { collide: false });
+            } else k.box(curb, len, 0.22, 0.5, lx, 0.11, z, { collide: false });
+          }
         } else {
           for (let u = -len / 2 + 3; u < len / 2 - 2; u += 7) k.box(line, 0.35, 0.02, 3, lx, 0.09, lz + u, { collide: false });
         }
       }
     }
-    // the landmark (and its props) in the middle, or where the layout puts it
     place.offset = turn;
+    if (place.theme === 'city') crossing(propKit(place.x, place.z, -turn));
+    if (!place.roads.length) square(place, propKit(place.x, place.z), houses);
+    // the landmark (and its props) in the middle, or where the layout puts it
     const at = plan.landmark ? toWorld(plan.landmark[0], plan.landmark[1]) : [place.x, place.z];
+    [place.landmarkX, place.landmarkZ] = at;
     LANDMARKS[place.theme]({ ...place, x: at[0], z: at[1], padX: place.x, padZ: place.z });
   }
   // lone cabins and smaller shacks out in the wild, each with its own chest

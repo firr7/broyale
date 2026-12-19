@@ -9,8 +9,9 @@ import { generation, newPiece, inPiece, tagGeometry, bindPieces } from './pieces
 import { addCircleCollider, addBoxCollider } from '../physics/colliders.js';
 import { groundAt } from './ground.js';
 import { occluders } from './nature.js';
-import { buildingParts, _m4, _eu } from './buildings.js';
+import { wallMat, buildingParts, _m4, _eu } from './buildings.js';
 import { gapSpot } from './layouts.js';
+import { turret, gate as gateRoof, lookout, windmill, mineshaft, crane, foundry, regatta, lantern, orbits, spring } from './monuments.js';
 import { TAU } from '../core/math.js';
 
 /* =====================================================================
@@ -30,6 +31,7 @@ function propKit(cx, cz, angle = 0, baseY = terrainY(cx, cz)) {
   const wx = (lx, lz) => cx + lx * cos + lz * sin;
   const wz = (lx, lz) => cz - lx * sin + lz * cos;
   const put = (material, geometry, collide) => {
+    if (typeof material === 'string') material = wallMat(material);
     if (geometry.index) {
       const plain = geometry.toNonIndexed();
       geometry.dispose();
@@ -145,6 +147,7 @@ const LANDMARKS = {
       }
       // gatehouses
       for (const axis of ['x', 'z']) {
+        gateRoof(k, side, axis === 'x', S);
         for (const edge of [-1, 1]) {
           const along = edge * (gate + 1.1);
           if (axis === 'x') k.box(stoneDark, 2.2, 10.5, 3.4, along, 5.25, side * S, { block: true });
@@ -156,6 +159,7 @@ const LANDMARKS = {
     }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
+        turret(k, sx * S, sz * S, stone);
         k.cyl(stone, 5, 5.6, 18, sx * S, 5, sz * S, { seg: 14, block: true });
         for (let i = 0; i < 9; i++) {
           const a = (i / 9) * TAU;
@@ -163,15 +167,12 @@ const LANDMARKS = {
         }
       }
     }
-    // banner on the north-west tower
-    k.box(stoneDark, 0.25, 8, 0.25, -S, 18, -S, { collide: false });
-    k.box(doubleMat('#c23b3b'), 0.08, 2.6, 4, -S, 20.4, -S + 2, { collide: false });
     k.done();
   },
 
   /* PINEWATCH — tall timber watchtower and stacked logs */
   pines(place) {
-    const wood = stdMat('#8a6a48', 0.85), dark = stdMat('#4d3a2c', 0.85), roof = stdMat('#3f5a44', 0.8), bark = mats.bark;
+    const wood = stdMat('#8a6a48', 0.85), dark = stdMat('#4d3a2c', 0.85), bark = mats.bark;
     const k = propKit(place.x, place.z, random() * TAU);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(dark, 0.7, 17, 0.7, sx * 2.3, 8.5, sz * 2.3, { block: true });
     for (const side of [-1, 1]) {
@@ -186,7 +187,7 @@ const LANDMARKS = {
       k.box(wood, 0.25, 1.1, 6.8, side * 3.3, 16.0, 0, { collide: false });
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(dark, 0.3, 2.6, 0.3, sx * 3.2, 16.9, sz * 3.2, { collide: false });
-    k.cone(roof, 5.4, 3.8, 0, 20, 0, { seg: 4, rotY: Math.PI / 4 });
+    lookout(k, place.layout === 'trail');
     for (const side of [-1, 1]) k.box(wood, 0.16, 15, 0.16, side * 0.55, 7.5, 3.05, { collide: false });
     for (let y = 1; y < 15; y += 1.2) k.box(wood, 1.2, 0.12, 0.14, 0, y, 3.05, { collide: false });
     k.done();
@@ -202,11 +203,13 @@ const LANDMARKS = {
 
   /* SUNMEADOW — working windmill, hay bales and wheat fields */
   farm(place) {
-    const white = stdMat('#e8e2d2', 0.85), red = stdMat('#8a3b2c', 0.8), dark = stdMat('#4d3a2c', 0.85), hay = stdMat('#d9b45a', 0.95);
+    const cap = place.island === 'arena' ? '#237763' : '#ae3324';
+    const white = stdMat('#e8e2d2', 0.85), dark = stdMat('#4d3a2c', 0.85), hay = stdMat('#d9b45a', 0.95);
     const angle = random() * TAU;
     const k = propKit(place.x, place.z, angle);
     k.cyl(white, 2.6, 3.7, 15, 0, 7.5, 0, { seg: 8, block: true });
-    k.cone(red, 3.5, 3.4, 0, 16.7, 0, { seg: 8 });
+    windmill(k, cap);
+    k.cone(cap, 3.5, 3.4, 0, 16.7, 0, { seg: 8 });
     k.box(dark, 1.7, 2.8, 0.4, 0, 1.4, 3.5, { collide: false });
     for (const y of [6, 10.5]) k.box(dark, 0.9, 1.1, 0.3, 0, y, 3.05 - (y - 6) * 0.07, { collide: false });
     k.cyl(dark, 0.45, 0.45, 1.6, 0, 14.2, 3.1, { rot: [Math.PI / 2, 0, 0], collide: false });
@@ -217,6 +220,9 @@ const LANDMARKS = {
     hub.position.set(hx, k.baseY + 14.2, hz);
     hub.rotation.y = angle;
     const sail = stdMat('#efe6cf', 0.9);
+    const accent = wallMat(cap);
+    const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.86, 10).rotateX(Math.PI / 2), mats.gold);
+    hub.add(boss);
     const frameMat = stdMat('#6b4f36', 0.8);
     for (let i = 0; i < 4; i++) {
       const arm = new THREE.Group();
@@ -226,7 +232,9 @@ const LANDMARKS = {
       const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.7, 7, 0.08), sail);
       cloth.position.set(0.95, 5.4, 0.05);
       spar.castShadow = cloth.castShadow = true;
-      arm.add(spar, cloth);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.88, 0.11), accent);
+      stripe.position.set(0.95, 8, 0.05);
+      arm.add(spar, cloth, stripe);
       hub.add(arm);
     }
     scene.add(hub);
@@ -247,14 +255,18 @@ const LANDMARKS = {
     const yellow = stdMat('#d9a93a', 0.6, 0.2), concrete = stdMat('#9a978f', 0.95), cable = stdMat('#2b2b2b', 0.6), stone = stdMat('#b4ad9c', 0.95);
     const k = propKit(place.x, place.z, random() * TAU);
     k.box(concrete, 4.2, 1, 4.2, 0, 0.5, 0, { block: true });
-    k.box(yellow, 1.3, 24, 1.3, 0, 12.5, 0, { block: true });
-    for (let y = 2; y < 24; y += 2.2) k.box(cable, 1.45, 0.14, 1.45, 0, y, 0, { collide: false });
-    k.box(yellow, 3, 2.4, 2.6, 0, 25.6, 0);
-    k.box(yellow, 22, 1, 1, 9, 27.3, 0);
-    k.box(yellow, 8, 0.9, 0.9, -5.5, 27.3, 0);
-    k.box(concrete, 2.4, 2.4, 1.9, -8.6, 25.9, 0);
-    k.box(cable, 0.1, 10, 0.1, 17, 22.3, 0, { collide: false });
-    k.box(stone, 2.6, 1.9, 2.6, 17, 16.4, 0);
+    if (place.layout === 'camp') mineshaft(k);
+    else {
+      crane(k);
+      k.box(yellow, 1.3, 24, 1.3, 0, 12.5, 0, { block: true });
+      for (let y = 2; y < 24; y += 2.2) k.box(cable, 1.45, 0.14, 1.45, 0, y, 0, { collide: false });
+      k.box(yellow, 3, 2.4, 2.6, 0, 25.6, 0);
+      k.box(yellow, 22, 1, 1, 9, 27.3, 0);
+      k.box(yellow, 8, 0.9, 0.9, -5.5, 27.3, 0);
+      k.box(concrete, 2.4, 2.4, 1.9, -8.6, 25.9, 0);
+      k.box(cable, 0.1, 10, 0.1, 17, 22.3, 0, { collide: false });
+      k.box(stone, 2.6, 1.9, 2.6, 17, 16.4, 0);
+    }
     k.done();
     for (let g = 0; g < 4; g++) {
       const spot = gapSpot(place, g, 31);
@@ -271,26 +283,31 @@ const LANDMARKS = {
   harbor(place) {
     const red = stdMat('#b8402f', 0.7), white = stdMat('#ece8de', 0.7), stone = stdMat('#8b8a7f', 0.9), dark = stdMat('#33393a', 0.5, 0.4);
     const wood = stdMat('#8a6a48', 0.85);
-    const k = propKit(place.x, place.z, 0);
+    const cove = place.layout === 'ring';
+    const k = propKit(place.x, place.z, cove ? -place.offset : 0);
     k.cyl(stone, 3.9, 4.3, 2.2, 0, 1.1, 0, { seg: 16, block: true });
-    for (let i = 0; i < 4; i++) {
-      const r0 = 3.2 - i * 0.3, r1 = 3.2 - (i + 1) * 0.3;
-      k.cyl(i % 2 ? red : white, r1, r0, 5.5, 0, 2.2 + 5.5 * i + 2.75, 0, { seg: 16 });
+    if (cove) regatta(k);
+    else {
+      for (let i = 0; i < 4; i++) {
+        const r0 = 3.2 - i * 0.3, r1 = 3.2 - (i + 1) * 0.3;
+        k.cyl(i % 2 ? red : white, r1, r0, 5.5, 0, 2.2 + 5.5 * i + 2.75, 0, { seg: 16 });
+      }
+      k.cyl(dark, 3.1, 3.1, 0.4, 0, 24.4, 0, { seg: 16 });
+      lantern(k);
+      k.round(0, 0, 2.6, 2.2, 24.5);
+      k.geo(mats.lamp, new THREE.CylinderGeometry(1.5, 1.5, 2.4, 12), 0, 25.9, 0, { collide: false });
+      k.cone(red, 2.2, 2.3, 0, 28.3, 0, { seg: 12 });
+      const beam = new THREE.Group();
+      beam.position.set(place.x, k.baseY + 25.9, place.z);
+      const beamGeo = new THREE.ConeGeometry(3.2, 34, 14, 1, true).translate(0, -17, 0).rotateZ(Math.PI / 2);
+      const beamMat = new THREE.MeshBasicMaterial({ color: '#fff0b0', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const b1 = new THREE.Mesh(beamGeo, beamMat), b2 = new THREE.Mesh(beamGeo, beamMat);
+      b2.rotation.y = Math.PI;
+      beam.add(b1, b2);
+      scene.add(beam);
+      animatedProps.push((dt) => { beam.rotation.y += dt * 0.9; });
     }
-    k.cyl(dark, 3.1, 3.1, 0.4, 0, 24.4, 0, { seg: 16 });
-    k.cyl(dark, 3.0, 3.0, 1.0, 0, 25.1, 0, { seg: 16, open: true, collide: false });
-    k.geo(mats.lamp, new THREE.CylinderGeometry(1.5, 1.5, 2.4, 12), 0, 25.9, 0, { collide: false });
-    k.cone(red, 2.2, 2.3, 0, 28.3, 0, { seg: 12 });
     k.done();
-    const beam = new THREE.Group();
-    beam.position.set(place.x, k.baseY + 25.9, place.z);
-    const beamGeo = new THREE.ConeGeometry(3.2, 34, 14, 1, true).translate(0, -17, 0).rotateZ(Math.PI / 2);
-    const beamMat = new THREE.MeshBasicMaterial({ color: '#fff0b0', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const b1 = new THREE.Mesh(beamGeo, beamMat), b2 = new THREE.Mesh(beamGeo, beamMat);
-    b2.rotation.y = Math.PI;
-    beam.add(b1, b2);
-    scene.add(beam);
-    animatedProps.push((dt) => { beam.rotation.y += dt * 0.9; });
     for (let g = 0; g < 4; g++) {
       const spot = gapSpot(place, g, 30);
       const p = breakableKit(g === 1 ? 'BOAT' : 'BARRELS', 100, spot.x, spot.z, -spot.a);
@@ -309,7 +326,7 @@ const LANDMARKS = {
 
   /* RUSTY YARD — water tower and stacked shipping containers */
   industrial(place) {
-    const metal = stdMat('#5f6366', 0.5, 0.5), rust = stdMat('#a2643a', 0.75, 0.3), rustDark = stdMat('#6e3f22', 0.8, 0.3);
+    const metal = stdMat('#5f6366', 0.5, 0.5), rustDark = stdMat('#6e3f22', 0.8, 0.3);
     const colors = ['#b8452f', '#2f6fa3', '#3f8a55', '#d08a2c'];
     const k = propKit(place.x, place.z, random() * TAU);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(metal, 0.5, 15, 0.5, sx * 2.8, 7.5, sz * 2.8, { block: true });
@@ -317,9 +334,7 @@ const LANDMARKS = {
       k.box(metal, 0.18, 7.6, 0.18, 0, 6, side * 2.8, { rot: [0, 0, 0.75], collide: false });
       k.box(metal, 0.18, 7.6, 0.18, side * 2.8, 6, 0, { rot: [0, Math.PI / 2, 0.75], collide: false });
     }
-    k.cyl(rust, 4.3, 4.3, 5.6, 0, 17.8, 0, { seg: 18 });
-    k.cyl(rustDark, 4.4, 4.4, 0.4, 0, 16.2, 0, { seg: 18, collide: false });
-    k.cone(rustDark, 4.6, 2.2, 0, 21.7, 0, { seg: 18 });
+    foundry(k, place);
     for (const side of [-1, 1]) k.box(metal, 0.12, 15, 0.12, side * 0.5, 7.5, 4.45, { collide: false });
     for (let y = 1; y < 15; y += 1.2) k.box(metal, 1.1, 0.1, 0.12, 0, y, 4.45, { collide: false });
     k.done();
@@ -331,6 +346,9 @@ const LANDMARKS = {
       yard.box(pick(), 7.2, 2.9, 3, 0, 1.45, 1.6, { block: true });
       if (random() < 0.75) yard.box(pick(), 7.2, 2.9, 3, 0.4, 4.35, -0.2, { rot: [0, 0.08, 0] });
       for (const z of [-1.6, 1.6]) yard.box(rustDark, 0.08, 2.5, 2.6, 3.62, 1.45, z, { collide: false });
+      for (const side of [-1, 1]) for (let i = -3; i <= 3; i++) {
+        yard.box('#393e44', 0.11, 2.65, 0.1, i, 1.45, side * 3.11, { collide: false });
+      }
       yard.done();
       // three oil drums at one end of the containers (the first end with room: no house, porch or roof there)
       for (const end of [1, -1]) {
@@ -356,11 +374,9 @@ const LANDMARKS = {
     k.cyl(stone, 7.4, 7.7, 0.8, 0, 0.4, 0, { seg: 28, open: true });
     k.geo(water, new THREE.CircleGeometry(7.4, 28).rotateX(-Math.PI / 2), 0, 0.45, 0, { collide: false });
     k.geo(stdMat('#7c7a72', 0.9), new THREE.DodecahedronGeometry(1.6, 0), 0, 0.8, 0);
-    k.geo(purple, new THREE.OctahedronGeometry(1.4, 0).scale(1, 2.8, 1), 0, 4.4, 0);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU + 0.4;
-      k.geo(i % 2 ? cyan : purple, new THREE.OctahedronGeometry(0.6, 0).scale(1, 2.4, 1), Math.cos(a) * 1.6, 1.8, Math.sin(a) * 1.6, { rot: [Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5] });
-    }
+    spring(k, place.small);
+    k.round(0, 0, 5, 1.2, 9);
+    k.round(0, 0, 2.5, 9, place.small ? 15 : 19);
     k.round(0, 0, 7.8, -1, 1.2);
     k.done();
     for (let g = 0; g < 4; g++) {
@@ -389,6 +405,8 @@ LANDMARKS.city = (place) => {
   k.geo(bronze, new THREE.SphereGeometry(0.55, 10, 8), 0, 6.2, 0);
   k.box(bronze, 0.4, 2.0, 0.4, 0.75, 6.4, 0, { rot: [0, 0, -0.35] });
   k.box(bronze, 0.35, 1.6, 0.35, -0.7, 4.9, 0, { rot: [0, 0, 0.2] });
+  orbits(k, 11, 4.8);
+  k.geo(mats.gold, new THREE.OctahedronGeometry(2).scale(1, 1.8, 1), 0, 11, 0);
   k.round(0, 0, 6.9, -1, 1.0);
   // street lamps and benches break (one piece each)
   for (const [lx, lz] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) {

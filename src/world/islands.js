@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { scene } from '../engine/scene.js';
-import { ISLANDS, THEMES, locations, terrainY } from './terrain.js';
+import { districts } from '../config/districts.js';
+import { ISLANDS, locations, terrainY } from './terrain.js';
 
 /* =====================================================================
    Island mesh
@@ -21,8 +22,10 @@ function buildLand(isl, rings, segments) {
   const vertices = [], colors = [], indices = [];
   const grass = new THREE.Color('#659046'), grassDark = new THREE.Color('#477739'), sandTint = new THREE.Color('#e1b976');
   const highTint = new THREE.Color('#9eaa57');
-  const wheat = new THREE.Color('#c9b061'), wheatDark = new THREE.Color('#a9a04f'), gravel = new THREE.Color('#8f8b80'), moss = new THREE.Color('#7fa37a');
-  const plazaColors = Object.fromEntries(Object.entries(THEMES).map(([key, theme]) => [key, new THREE.Color(theme.plaza)]));
+  const beach = new THREE.Color('#d6b77c');
+  const paints = locations.filter(p => p.island === isl.id).map(p => ({
+    ...p, soil: new THREE.Color(districts[p.name].soil), plaza: new THREE.Color(districts[p.name].path),
+  }));
   const tint = new THREE.Color();
   for (let ring = 0; ring <= rings; ring++) {
     const t = ring / rings;
@@ -37,19 +40,16 @@ function buildLand(isl, rings, segments) {
       tint.copy(grass).lerp(grassDark, patch * 0.6);
       tint.lerp(sandTint, THREE.MathUtils.clamp((t - 0.78) * 3, 0, 0.72));
       tint.lerp(highTint, THREE.MathUtils.clamp((y - 7) / 16, 0, 0.28));
-      for (const place of locations) {
+      // Sand is part of the ground, so a second beach mesh cannot cover
+      // roads or float above the actual terrain near coastal buildings.
+      tint.lerp(beach, THREE.MathUtils.smoothstep(t, 0.81, 0.86));
+      for (const place of paints) {
         const d = Math.hypot(x - place.x, z - place.z);
-        if (d > 95) continue;
-        const theme = place.theme;
-        if (theme === 'farm' && d > 40 && d < 85) {
-          // striped wheat fields around the farm
-          const stripe = Math.sin((x * 0.6 + z * 0.8) * 0.32) > 0 ? wheat : wheatDark;
-          tint.lerp(stripe, 0.75 * (1 - THREE.MathUtils.smoothstep(d, 70, 85)));
-        }
-        if (theme === 'quarry' && d < 75) tint.lerp(gravel, 0.75 * (1 - THREE.MathUtils.smoothstep(d, 45, 75)));
-        if (theme === 'springs' && d < 60) tint.lerp(moss, 0.5 * (1 - THREE.MathUtils.smoothstep(d, 30, 60)));
-        if (theme === 'industrial' && d < 55) tint.lerp(gravel, 0.45 * (1 - THREE.MathUtils.smoothstep(d, 35, 55)));
-        if (d < 22) tint.lerp(plazaColors[theme], (1 - THREE.MathUtils.smoothstep(d, 12, 22)) * 0.85);
+        if (d > 100) continue;
+        const fade = 1 - THREE.MathUtils.smoothstep(d, place.padInner || 46, 98);
+        const stripe = place.theme === 'farm' ? 0.12 * Math.sin((x * 0.6 + z * 0.8) * 0.42) : 0;
+        tint.lerp(place.soil, fade * (0.73 + stripe + patch * 0.12));
+        if (d < 23) tint.lerp(place.plaza, (1 - THREE.MathUtils.smoothstep(d, 9, 23)) * 0.65);
       }
       colors.push(tint.r, tint.g, tint.b);
       if (ring < rings && segment < segments) {
@@ -68,29 +68,73 @@ function buildLand(isl, rings, segments) {
   land.receiveShadow = true;
   scene.add(land);
 
-  const shoreVertices = [], shoreIndices = [];
-  const shoreInner = 0.84, shoreOuter = 0.96;
-  // enough rings that the sand follows the curve of the coast instead of floating above it
-  const shoreRings = 16;
-  for (let ring = 0; ring <= shoreRings; ring++) {
-    const t = shoreInner + (shoreOuter - shoreInner) * (ring / shoreRings);
-    for (let segment = 0; segment <= segments; segment++) {
-      const angle = (segment / segments) * Math.PI * 2;
-      const radius = t * isl.coast(angle);
-      const x = isl.x + Math.cos(angle) * radius, z = isl.z + Math.sin(angle) * radius;
-      shoreVertices.push(x, terrainY(x, z) + 0.12, z);
-      if (ring < shoreRings && segment < segments) {
-        const inner = ring * (segments + 1) + segment, outer = inner + segments + 1;
-        shoreIndices.push(inner, inner + 1, outer, inner + 1, outer + 1, outer);
+  makeReef(isl, segments);
+}
+
+// Find the waterline on each radial slice, including near the flattened
+// villages. Blend a shallow lagoon back into the open sea, in one draw.
+function reefGeometry(isl, segments) {
+  const pos = [], colors = [], indices = [];
+  const bands = [-9, 0, 1, 2.4, 5, 14, 34, 52];
+  const palette = ['#89e9cd', '#83e7d2', '#effff3', '#80e7d9', '#44ccbc', '#17acae', '#238da4', '#258ba1'].map(hex => new THREE.Color(hex));
+  const color = new THREE.Color();
+  for (let i = 0; i <= segments; i++) {
+    const a = i / segments * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+    const coast = isl.coast(a);
+    let lo = coast * 0.84, hi = coast;
+    for (let n = 0; n < 10; n++) {
+      const r = (lo + hi) / 2;
+      if (terrainY(isl.x + r * dx, isl.z + r * dz) > -10.5) lo = r;
+      else hi = r;
+    }
+    const swell = 1 + 0.28 * Math.sin(a * 23) + 0.12 * Math.cos(a * 37);
+    for (const [j, width] of bands.entries()) {
+      const radius = hi + width * swell, v = pos.length / 3;
+      pos.push(isl.x + radius * dx, -10.39, isl.z + radius * dz);
+      color.copy(palette[j]);
+      if (j === 2) color.lerp(palette[3], 0.5 + 0.5 * Math.sin(53 * a));
+      colors.push(color.r, color.g, color.b);
+      if (i < segments && j + 1 < bands.length) {
+        const next = v + bands.length;
+        indices.push(v, next, v + 1, next, next + 1, v + 1);
       }
     }
   }
-  const shoreGeometry = new THREE.BufferGeometry();
-  shoreGeometry.setAttribute('position', new THREE.Float32BufferAttribute(shoreVertices, 3));
-  shoreGeometry.setIndex(shoreIndices);
-  shoreGeometry.computeVertexNormals();
-  const beach = new THREE.Mesh(shoreGeometry, new THREE.MeshStandardMaterial({ color: '#c4b585', side: THREE.DoubleSide, roughness: 1 }));
-  scene.add(beach);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeReef(isl, segments) {
+  const reef = new THREE.Mesh(reefGeometry(isl, segments),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.15 }));
+  reef.receiveShadow = true;
+  scene.add(reef);
+  // Basalt stacks beyond the playable beach. No global random draws.
+  const groups = isl.id === 'main' ? 17 : 5;
+  const stacks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.61, 1, 1, 6),
+    new THREE.MeshStandardMaterial({ flatShading: true }), groups * 5);
+  const node = new THREE.Object3D();
+  for (let i = 0; i < groups; i++) {
+    const a = (i + 0.3 * Math.cos(i * 42)) * Math.PI * 2 / groups;
+    for (let j = 0; j < 5; j++) {
+      const theta = a + (j - 2) * 9 / isl.max;
+      const r = isl.coast(theta) + 31 + 18 * Math.sin(i * 77) + 5 * Math.sin(4 * j);
+      const h = (1 + 0.35 * Math.sin(i * 15)) * [7, 14, 26, 10, 4][j];
+      const w = 3 + h * 0.33;
+      node.position.set(isl.x + r * Math.cos(theta), -12 + h * 0.5, isl.z + r * Math.sin(theta));
+      node.scale.set(w, h, w);
+      node.rotation.set(0.18 * Math.sin(i + j), theta + j, 0.14);
+      node.updateMatrix();
+      stacks.setMatrixAt(i * 5 + j, node.matrix);
+      stacks.setColorAt(i * 5 + j, new THREE.Color(j % 2 ? '#526577' : '#35485c'));
+    }
+  }
+  stacks.castShadow = true;
+  scene.add(stacks);
 }
 
 export { makeIsland };

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
-import { ISLANDS, THEMES, locations, terrainY } from '../world/terrain.js';
+import { districts } from '../config/districts.js';
+import { ISLANDS, locations, terrainY } from '../world/terrain.js';
 import { groundAt } from '../world/ground.js';
 import { houses } from '../world/buildings.js';
 import { chests, chestGrid } from '../world/chests.js';
@@ -76,13 +77,14 @@ function drawMapStatic(ctx, isl, full, size, sc, u, X, Z) {
   for (const place of locations) {
     if (place.island !== isl.id) continue;
     const x = X(place.x), z = Z(place.z);
-    if (place.theme === 'farm') {
-      ctx.fillStyle = 'rgba(201, 176, 97, 0.75)';
-      ctx.beginPath(); ctx.arc(x, z, 82 * sc, 0, TAU); ctx.arc(x, z, 40 * sc, 0, TAU, true); ctx.fill();
-    } else if (place.theme === 'quarry') {
-      ctx.fillStyle = 'rgba(143, 139, 128, 0.8)';
-      ctx.beginPath(); ctx.arc(x, z, 70 * sc, 0, TAU); ctx.fill();
-    }
+    const district = districts[place.name];
+    const radius = (place.padInner || 46) * sc * 1.65;
+    const ground = ctx.createRadialGradient(x, z, 0, x, z, radius);
+    ground.addColorStop(0, district.soil);
+    ground.addColorStop(0.58, district.soil + 'cc');
+    ground.addColorStop(1, district.soil + '00');
+    ctx.fillStyle = ground;
+    ctx.fillRect(x - radius, z - radius, radius * 2, radius * 2);
     for (const road of place.roads || []) {
       ctx.save();
       ctx.translate(X(road.x), Z(road.z));
@@ -91,8 +93,10 @@ function drawMapStatic(ctx, isl, full, size, sc, u, X, Z) {
       ctx.fillRect((-road.len / 2) * sc, (-road.wid / 2) * sc, road.len * sc, road.wid * sc);
       ctx.restore();
     }
-    ctx.fillStyle = THEMES[place.theme].plaza;
-    ctx.beginPath(); ctx.arc(x, z, (place.layout === 'city' ? 11 : 20) * sc, 0, TAU); ctx.fill();
+    ctx.fillStyle = district.path;
+    ctx.beginPath();
+    ctx.arc(X(place.landmarkX), Z(place.landmarkZ), (place.theme === 'springs' ? 12 : 8) * sc, 0, TAU);
+    ctx.fill();
     if (place.theme === 'castle') {
       ctx.strokeStyle = '#8a8370';
       ctx.lineWidth = 3 * u * (full ? 1 : 1.4);
