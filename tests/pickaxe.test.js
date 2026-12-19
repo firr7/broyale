@@ -23,29 +23,46 @@ test('Pickaxe swings alternate independently for each character, even during hel
   const player = character(), bot = character();
   player.pose(-1);
   assert.ok(player.pose(0.18).twist < 0);
-  assert.ok(player.pose(0.3).sep < 0.2);
+  assert.ok(player.pose(0.3).sep < 0.25);
   player.pose(0.97);
   assert.ok(player.pose(0.18).twist > 0);
   assert.ok(bot.pose(0.18).twist < 0);
   player.pose(-1);
   assert.ok(player.pose(0.18).twist < 0);
-  assert.equal(player.pose(-1).sep, 0.3); // (at rest the right hand is 0.3 up the handle from the left one)
+});
+
+test('The left hand anchors the low end and the right leads across the waist', () => {
+  const { pose } = character();
+  for (const sprint of [0, 1]) {
+    const { anchor, shaft, sep } = pose(-1, sprint);
+    const right = anchor.clone().addScaledVector(shaft, sep);
+    assert.ok(anchor.x > 0.3 && right.x < -0.3);
+    assert.ok(anchor.y < -0.35 && right.y > anchor.y && right.y < 0);
+    assert.ok(shaft.x < -0.85 && shaft.y > 0.15 && shaft.y < 0.35);
+    assert.ok(Math.min(anchor.z, right.z) > 0.3);
+  }
 });
 
 test('The shaft stays aligned with both grips throughout swings and locomotion', () => {
   const { pose, rig } = character();
   for (const sprint of [0, 1]) {
+    const carry = pose(-1, sprint).anchor.clone();
+    let previous;
     for (let frame = 0; frame <= 100; frame++) {
       const t = frame / 100;
-      const { R, U, P, sep } = pose(t, sprint, Math.sin(t * 12) * 0.035, Math.cos(t * 6) * 0.03);
+      const { anchor, shaft, tip, sep } = pose(t, sprint, Math.sin(t * 12) * 0.035, Math.cos(t * 6) * 0.03);
       rig.mount.updateMatrix();
+      if (previous) assert.ok(previous.angleTo(rig.mount.quaternion) < 0.25);
+      previous = rig.mount.quaternion.clone();
+      if (frame === 30) assert.ok(shaft.z > 0.95 && tip.y < -0.8);
+      if (frame === 100) assert.ok(anchor.distanceTo(carry) < 0.05);
       const grip = new Vector3(0, PICK_GRIP_Y, 0).applyMatrix4(rig.mount.matrix);
       const axis = new Vector3(0, 1, 0).applyQuaternion(rig.mount.quaternion);
-      assert.ok(grip.distanceTo(R) < 1e-8);
-      assert.ok(Math.abs(P.dot(U)) < 1e-8);
-      assert.ok(axis.distanceTo(U) < 1e-8);
-      assert.ok(sep >= 0.17 && sep <= 0.41);
-      assert.ok(grip.addScaledVector(axis, sep).distanceTo(R.clone().addScaledVector(U, sep)) < 1e-8);
+      assert.ok(grip.distanceTo(anchor) < 1e-8);
+      assert.ok(Math.abs(tip.dot(shaft)) < 1e-8);
+      assert.ok(axis.distanceTo(shaft) < 1e-8);
+      assert.ok(sep >= 0.2 && sep <= 0.95);
+      assert.ok(grip.addScaledVector(axis, sep).distanceTo(anchor.clone().addScaledVector(shaft, sep)) < 1e-8);
     }
   }
 });
