@@ -1,0 +1,86 @@
+import { $ } from './query.js';
+import { renderer } from '../engine/scene.js';
+import { BUILD_COST, BUILD_LABELS } from '../config/building.js';
+import { clamp } from '../core/math.js';
+import { WEAPONS, AMMO_NAMES } from '../config/items.js';
+import { bots } from '../match/actors.js';
+import { player, activeSlot } from '../match/player.js';
+import { match } from '../match/session.js';
+import { input } from '../input/state.js';
+import { ui, hotbarSlots, setText, itemIcon, setHTML } from './dom.js';
+import { inventory, renderInventory } from './inventory.js';
+import { edit } from '../building/editState.js';
+import { net } from '../network/session.js';
+
+/* =====================================================================
+   HUD helpers
+   ===================================================================== */
+function tryLock() {
+  if (!matchMedia('(pointer: fine)').matches || input.locked || input.mapOpen || inventory.open || input.pauseOpen || match.state === 'menu') return;
+  try {
+    const result = renderer.domElement.requestPointerLock?.();
+    result?.catch?.(() => { input.lockFailed = true; });
+  } catch { input.lockFailed = true; }
+}
+function showToast(message) {
+  ui.toast.textContent = message;
+  ui.toast.classList.add('visible');
+  match.toastTimer = 2.1;
+}
+function updatePhase(label, subtitle) {
+  setText(ui['phase-label'], label);
+  setText(ui['phase-subtitle'], subtitle);
+  // no hints up there any more: only who you're watching, once you're out
+  const show = label === 'ELIMINATED';
+  ui['phase-label'].classList.toggle('hidden', !show);
+  ui['phase-subtitle'].classList.toggle('hidden', !show);
+}
+const formatClock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+function countAlive() {
+  let n = player.alive ? 1 : 0;
+  for (const rec of net.remote.values()) if (rec.alive && !rec.left) n++;
+  for (const bot of bots) if (bot.status !== 'dead') n++;
+  return n;
+}
+function syncHud() {
+  const weapon = WEAPONS[player.weapon];
+  ui['health-bar'].style.width = `${player.health}%`;
+  setText(ui['health-value'], String(Math.ceil(player.health)));
+  ui['shield-bar'].style.width = `${clamp(player.shield, 0, 100)}%`;
+  setText(ui['shield-value'], String(Math.ceil(player.shield)));
+  setText(ui['elimination-count'], String(player.eliminations));
+  setText(ui['ammo-count'], weapon.melee ? 'MELEE'
+    : weapon.consumable ? (player.using ? `${weapon.label}…` : `×${activeSlot().count} · CLICK TO USE · ${weapon.kind === 'shield' ? `+${weapon.amount} SHIELD` : `+${weapon.amount} HP`}${weapon.cap < 100 ? ` (MAX ${weapon.cap})` : ''}`)
+      : player.reloading ? 'RELOADING…' : `${player.ammo} / ${player.reserve} ${AMMO_NAMES[weapon.ammo]}`);
+  setText(ui['weapon-name'], edit.b ? `EDIT · ${edit.b.label}` : player.build ? `BUILD · ${BUILD_LABELS[player.build]}` : player.weapon);
+  if (edit.b) setText(ui['ammo-count'], !matchMedia('(pointer: fine)').matches ? 'TAP TILES · OK TO CONFIRM' : 'CLICK TILES · G CONFIRM · RIGHT CLICK RESET');
+  else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · CLICK TO PLACE`);
+  setHTML(ui['weapon-glyph'], itemIcon(weapon));
+  setText(ui['mats-count'], String(player.mats));
+  ui['mats-count'].parentElement.classList.toggle('low', player.mats < BUILD_COST);
+  for (const el of ui['build-bar'].children) el.classList.toggle('active', el.dataset.build === player.build);
+  $('#touch-build').classList.toggle('active', !!player.build);
+  $('#touch-edit').classList.toggle('active', !!edit.b);
+  setText($('#touch-edit'), edit.b ? 'OK' : 'EDIT');
+  ui.hud.classList.toggle('editing', !!edit.b);
+  setText($('#touch-build'), player.build ? BUILD_LABELS[player.build] : 'BUILD');
+  ui.hud.classList.toggle('building', !!player.build);
+  for (const el of hotbarSlots) {
+    const index = Number(el.dataset.slot);
+    const item = index < 0 ? { name: 'PICKAXE' } : player.slots[index];
+    const info = item && WEAPONS[item.name];
+    el.classList.toggle('active', index === player.active && !player.build);
+    el.classList.toggle('empty', !item);
+    el.dataset.rarity = info ? info.rarity : '';
+    el.title = item ? item.name : `Slot ${index + 1} (empty)`;
+    setHTML(el.querySelector('.glyph'), itemIcon(info));
+    const small = el.querySelector('small');
+    if (small) setText(small, !info || info.melee ? '' : info.consumable ? `×${item.count}` : String(item.ammo));
+    el.classList.toggle('consumable', !!(info && info.consumable));
+  }
+  match.aliveCount = countAlive();
+  setText(ui['players-alive'], String(match.aliveCount));
+  if (inventory.open) renderInventory();
+}
+
+export { tryLock, showToast, updatePhase, formatClock, countAlive, syncHud };

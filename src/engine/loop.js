@@ -1,0 +1,160 @@
+import { scene, camera, graphicsLevel, renderer, sun, clock } from './scene.js';
+import { keys, input } from '../input/state.js';
+import { updateCollapses } from '../building/destruction.js';
+import { shadowsWanted } from '../building/shadows.js';
+import { animatedProps } from '../world/landmarks.js';
+import { clamp } from '../core/math.js';
+import { updateEffects } from '../graphics/effects.js';
+import { updateBusSound } from './busAudio.js';
+import { clouds } from '../graphics/clouds.js';
+import { bots } from '../match/actors.js';
+import { player } from '../match/player.js';
+import { match, busRoute, pitchMin, pitchMax } from '../match/session.js';
+import { ui, fullMapCtx, FULL_MAP, setText } from '../ui/dom.js';
+import { updatePhase, countAlive, syncHud } from '../ui/hud.js';
+import { updateBus, busDoorsOpen } from '../match/drop.js';
+import { finishMatch } from '../match/result.js';
+import { updateDrops } from '../gameplay/loot.js';
+import { updateCrosshair } from '../combat/items.js';
+import { updatePieceHud } from '../building/actions.js';
+import { updateBuildGhost } from '../building/controls.js';
+import { updateBots } from '../ai/update.js';
+import { updateStorm, updateStormHud } from '../match/storm.js';
+import { updateStormEffects } from '../match/stormEffects.js';
+import { updatePlayer } from '../gameplay/movement.js';
+import { updateLobby, updateCamera, updateHouseInterior } from '../graphics/camera.js';
+import { renderMap, drawMap, updateWaypoints } from '../ui/map.js';
+import { updateSquadHud } from '../ui/squad.js';
+import { updateDamageNumbers } from '../ui/damage.js';
+import { net, isClient } from '../network/session.js';
+import { updateBotPuppets, updateNetwork } from '../network/sync.js';
+import { matesAlive } from '../network/results.js';
+
+/* =====================================================================
+   Main loop
+   ===================================================================== */
+function animate() {
+  requestAnimationFrame(animate);
+  frame(true);
+}
+/** One step of the game; `render` is false for the background ticks below. */
+let lastFrameAt = 0;
+const perfStats = { on: false, frames: 0, logic: 0, render: 0, worst: 0 };
+let lastShadowAt = -1e9;
+function frame(render) {
+  lastFrameAt = performance.now();
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const playing = match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate';
+  clouds.rotation.y += dt * 0.004;
+  for (const tick of animatedProps) tick(dt);
+  updateBusSound();
+  if (playing) {
+    match.time += dt;
+    updateBus(dt);
+    if (match.state !== 'spectate') updatePlayer(dt);
+    if (isClient()) updateBotPuppets(dt);
+    else {
+      updateBots(dt);
+      updateStorm(dt);
+    }
+    updateStormEffects(dt);
+    updateHouseInterior(dt);
+    updateDrops(dt);
+    if (!input.mapOpen) {
+      const lookX = (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0);
+      const lookY = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
+      if (lookX || lookY) {
+        player.yaw += lookX * 2 * dt;
+        player.pitch = clamp(player.pitch + lookY * 1.3 * dt, pitchMin(), pitchMax());
+      }
+    }
+    if (match.state === 'bus' && busRoute.done === false) {
+      updatePhase(match.mode === 'versus' ? 'VAN IN FLIGHT' : 'BUS IN FLIGHT', 'Look around, then choose your drop');
+      const open = busDoorsOpen();
+      setText(ui['bus-sub'], open
+        ? `Doors open: jump now — auto-drop in ${Math.max(0, Math.ceil(busRoute.autoDrop - match.busTime))}s`
+        : `Doors open over the island in ${Math.max(1, Math.ceil(busRoute.dropIn - match.busTime))}s`);
+      if (ui['drop-button'].disabled === open) ui['drop-button'].disabled = !open;
+    }
+    match.aliveCount = countAlive();
+    setText(ui['players-alive'], String(match.aliveCount));
+    if (!net.online && (player.alive || match.state === 'spectate') && bots.every((bot) => bot.status === 'dead' || bot.mate)) finishMatch(true);
+    else if (!net.online && match.state === 'spectate' && matesAlive() === 0) finishMatch(false, player.deathCause);
+    if (match.toastTimer > 0) {
+      match.toastTimer -= dt;
+      if (match.toastTimer <= 0) ui.toast.classList.remove('visible');
+    }
+    if (match.hitMarkerTimer > 0) match.hitMarkerTimer -= dt;
+    updateCrosshair(dt);
+    updateBuildGhost();
+    updatePieceHud();
+    if (player.reloading) setText(ui['ammo-count'], 'RELOADING…');
+    else if (ui['ammo-count']._text === 'RELOADING…') syncHud();
+    updateStormHud();
+    drawMap();
+    if (input.mapOpen) renderMap(fullMapCtx, FULL_MAP, true);
+  }
+  updateNetwork(dt);
+  updateEffects(dt);
+  if (match.state === 'menu') updateLobby(dt);
+  updateCamera(dt);
+  updateWaypoints();
+  updateSquadHud();
+  updateDamageNumbers(dt);
+  updateCollapses();
+  // the island's shadows are drawn once; redrawn (not too often) after something was built or broken
+  if (render && lastFrameAt - lastShadowAt > (graphicsLevel === 'fast' ? 1500 : 600) && shadowsWanted()) {
+    renderer.shadowMap.needsUpdate = true;
+    sun.shadow.needsUpdate = true;
+    lastShadowAt = lastFrameAt;
+  }
+  if (perfStats.on) {
+    const t1 = performance.now();
+    if (render) renderer.render(scene, camera);
+    const t2 = performance.now();
+    perfStats.frames++;
+    perfStats.logic += t1 - lastFrameAt;
+    perfStats.render += t2 - t1;
+    perfStats.worst = Math.max(perfStats.worst, t2 - lastFrameAt);
+  } else if (render) renderer.render(scene, camera);
+}
+
+/*
+ * Browsers stop requestAnimationFrame in hidden tabs. If the host of an online match switches tab (to send the code
+ * on a chat app, say) the match would freeze for everybody, so while hidden a worker's timer (which browsers don't
+ * pause) keeps the simulation and the network going, without drawing.
+ */
+let backgroundTicker = null;
+function setBackgroundTicking(on) {
+  if (on && !backgroundTicker) {
+    // only when the browser really stopped drawing (some keep animation frames going in hidden tabs)
+    const tick = () => { if (document.hidden && performance.now() - lastFrameAt > 45) frame(false); };
+    try {
+      const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50);'], { type: 'text/javascript' }));
+      const worker = new Worker(url);
+      let ticked = false;
+      worker.onmessage = () => { ticked = true; tick(); };
+      const ticker = { stop: () => { worker.terminate(); URL.revokeObjectURL(url); } };
+      const fallback = () => { // workers not allowed here: a (throttled) timer is better than a frozen match
+        worker.terminate();
+        if (backgroundTicker !== ticker) return;
+        const timer = setInterval(tick, 50);
+        backgroundTicker = { stop: () => clearInterval(timer) };
+      };
+      worker.onerror = fallback;
+      setTimeout(() => { if (!ticked) fallback(); }, 1500);
+      backgroundTicker = ticker;
+    } catch {
+      const timer = setInterval(tick, 50); // throttled, but better than a frozen match
+      backgroundTicker = { stop: () => clearInterval(timer) };
+    }
+  } else if (!on && backgroundTicker) {
+    backgroundTicker.stop();
+    backgroundTicker = null;
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  setBackgroundTicking(document.hidden && net.online && net.role === 'host' && (match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate'));
+});
+
+export { animate, perfStats };

@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+import { MATCH_PLAYERS } from '../src/config/modes.js';
+import { BUILD_COST } from '../src/config/building.js';
+
+// Exercise the production build on an isolated local server, with no external peers.
+const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
+let browser;
+try {
+  browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH || undefined,
+    args: ['--enable-unsafe-swiftshader'],
+  });
+  const page = await browser.newPage({ viewport: { width: 800, height: 480 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(120000);
+  const errors = [];
+  page.on('pageerror', (err) => { errors.push(err.message); console.error(err); });
+  await page.addInitScript(() => localStorage.setItem('skyfall-settings', JSON.stringify({ graphics: 'fast' })));
+  await page.goto(server.resolvedUrls.local[0] + '?debug&offline');
+  await page.waitForFunction(() => window.__game?.state() === 'menu');
+  // Check the production GLB, both hands, a full pair of swings and switching away.
+  await page.evaluate(() => window.__game.animPreview({ speed: 0, frames: 0 }));
+  await page.waitForFunction(() => !!window.__game._previewChar.userData.skin);
+  const poses = await page.evaluate(() => {
+    const g = window.__game, ch = g._previewChar;
+    const { rig, anim, skin } = ch.userData;
+    const sample = (swing, pitch, weapon = 'PICKAXE') => {
+      g.animPreview({ speed: 0, weapon, swing, pitch });
+      ch.updateMatrixWorld(true);
+      if (!skin.bones.every(b => b.matrixWorld.elements.every(Number.isFinite))) throw Error('Invalid pose');
+      return [rig.handR, rig.handL, anim.swingSide];
+    };
+    const right = sample(0.18, 1.15);
+    sample(0.9, 0);
+    const left = sample(0.18, -1.3);
+    const rifle = sample(-1, 0, 'RANGER AR');
+    ch.visible = false;
+    ch.userData.blob.visible = false;
+    return { right, left, rifle };
+  });
+  assert.deepEqual(poses.right, ['pick', 'pick', 1]);
+  assert.deepEqual(poses.left, ['pick', 'pick', -1]);
+  assert.deepEqual(poses.rifle.slice(0, 2), ['grip', 'fore']);
+  console.log('Pickaxe', poses);
+  const solo = await page.evaluate(() => {
+    document.querySelector('#play-button').click();
+    const g = window.__game;
+    const initial = { state: g.state(), bots: g.netInfo().bots, houses: g.houses(), pieces: g.pieceCount().pieces };
+    g.land();
+    return initial;
+  });
+  assert.equal(solo.bots, MATCH_PLAYERS - 1);
+  assert.equal(solo.state, 'bus');
+  assert.ok(solo.houses > 0 && solo.pieces > 0);
+  await page.waitForFunction(() => window.__game.state() === 'ground');
+  console.log('Solo', solo);
+
+  const play = await page.evaluate((cost) => {
+    const g = window.__game;
+    g.chestAt(0);
+    g.use();
+    g.weapon('RANGER AR');
+    g.item('BANDAGES', 3);
+    const tree = g.nearestPiece('TREE');
+    g.hitPiece(tree.id, 1000);
+    g.placeAt(15, 5, 0);
+    g.mats(2 * cost);
+    g.buildMode('wall');
+    g.build();
+    const wall = g.buildList()[0];
+    if (wall) g.editBuild(wall.id, 16);
+    const details = {
+      opened: g.chestOpened(0), slots: g.slotsNames(), broken: g.pieceInfo(tree.id).broken,
+      remaining: g.mats(), mask: g.buildList()[0]?.mask,
+    };
+    g.buildMode('wall');
+    g.hurt(200);
+    return { ...details, end: g.state() };
+  }, BUILD_COST);
+  console.log('Gameplay', play);
+  assert.ok(play.opened && play.broken);
+  assert.deepEqual(play.slots.slice(0, 2), ['RANGER AR', 'BANDAGES']);
+  assert.equal(play.remaining, BUILD_COST);
+  assert.equal(play.mask, 16);
+  assert.equal(play.end, 'result');
+
+  const squad = await page.evaluate(() => {
+    const g = window.__game;
+    for (const selector of ['#return-button', '#squad-mode', '.add-mate', '#play-button']) document.querySelector(selector).click();
+    const start = { mates: g.mateInfo().length, mode: g.vsInfo().mode, reset: g.pieceCount(), chest: g.chestOpened(0) };
+    g.hurt(200);
+    const spectate = g.state();
+    g.killMates();
+    return { ...start, spectate };
+  });
+  console.log('Squad', squad);
+  assert.equal(squad.mode, 'squad');
+  assert.equal(squad.mates, 1);
+  assert.equal(squad.spectate, 'spectate');
+  assert.deepEqual(squad.reset, { pieces: solo.pieces, broken: 0, builds: 0 });
+  assert.equal(squad.chest, false);
+  await page.waitForFunction(() => window.__game.state() === 'result');
+
+  const versus = await page.evaluate(() => {
+    const g = window.__game;
+    for (const selector of ['#return-button', '#versus-mode']) document.querySelector(selector).click();
+    if (!document.querySelector('.squad-slot.mate')) document.querySelector('.add-mate').click();
+    document.querySelector('#play-button').click();
+    const info = g.vsInfo();
+    g.killOtherBots(-1);
+    return { mode: info.mode, island: info.island, van: info.van };
+  });
+  assert.deepEqual(versus, { mode: 'versus', island: 'SKIRMISH ISLE', van: true });
+  await page.waitForFunction(() => window.__game.state() === 'result');
+  assert.equal(await page.evaluate(() => window.__game.vsInfo().place), '#1');
+  console.log('Versus', versus);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await new Promise((resolve) => server.httpServer.close(resolve));
+}
