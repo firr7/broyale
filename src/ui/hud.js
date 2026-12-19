@@ -1,8 +1,9 @@
+import { slotStats } from '../config/arsenal.js';
 import { $ } from './query.js';
 import { renderer } from '../engine/scene.js';
 import { BUILD_COST, BUILD_LABELS } from '../config/building.js';
 import { clamp } from '../core/math.js';
-import { WEAPONS, AMMO_NAMES } from '../config/items.js';
+import { AMMO_NAMES } from '../config/items.js';
 import { bots } from '../match/actors.js';
 import { player, activeSlot } from '../match/player.js';
 import { match } from '../match/session.js';
@@ -61,7 +62,7 @@ export function syncEditGuide() {
 }
 
 function syncHud() {
-  const weapon = WEAPONS[player.weapon];
+  const weapon = player.stats;
   ui['health-bar'].style.width = `${player.health}%`;
   setText(ui['health-value'], String(Math.ceil(player.health)));
   ui['shield-bar'].style.width = `${clamp(player.shield, 0, 100)}%`;
@@ -88,11 +89,11 @@ function syncHud() {
   for (const el of hotbarSlots) {
     const index = Number(el.dataset.slot);
     const item = index < 0 ? { name: 'PICKAXE' } : player.slots[index];
-    const info = item && WEAPONS[item.name];
+    const info = item && slotStats(item);
     el.classList.toggle('active', index === player.active && !player.build);
     el.classList.toggle('empty', !item);
     el.dataset.rarity = info ? info.rarity : '';
-    el.title = item ? item.name : `Slot ${index + 1} (empty)`;
+    el.title = item ? (info.ammo ? info.rarity.toUpperCase() + ' ' : '') + item.name : `Slot ${index + 1} (empty)`;
     setHTML(el.querySelector('.glyph'), itemIcon(info));
     const small = el.querySelector('small');
     if (small) setText(small, !info || info.melee ? '' : info.consumable ? `×${item.count}` : String(item.ammo));

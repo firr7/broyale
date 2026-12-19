@@ -1,3 +1,4 @@
+import { slotStats } from '../config/arsenal.js';
 import { WEAPONS, AMMO_NAMES } from '../config/items.js';
 import { player } from '../match/player.js';
 import { itemIcon } from './dom.js';
@@ -11,14 +12,14 @@ const invAmmoEl = document.getElementById('inv-ammo');
 const invBinEl = document.getElementById('inv-bin');
 
 function itemLine(item) {
-  const info = WEAPONS[item.name];
+  const info = slotStats(item);
   if (info.melee) return 'Break objects to collect materials. Hits hard up close.';
   if (info.consumable) {
     const what = info.kind === 'shield' ? 'shield' : 'health';
     return `+${info.amount} ${what}${info.cap < 100 ? ` (up to ${info.cap})` : ''} · ${info.use}s to use · stacks to ${info.stack}`;
   }
   const dmg = info.pellets > 1 ? `${info.damage} × ${info.pellets}` : info.damage;
-  return `Damage ${dmg} · ${info.auto ? 'automatic' : 'single shot'} · magazine ${info.mag} · ${AMMO_NAMES[info.ammo]} ammo`;
+  return `Damage ${dmg} · ${info.auto ? 'automatic' : 'single shot'} · reload ${info.reload}s · magazine ${info.mag} · ${AMMO_NAMES[info.ammo]} ammo`;
 }
 
 function renderInventory() {
@@ -28,7 +29,7 @@ function renderInventory() {
   for (const i of cells) {
     if (i === 'gap') { invSlotsEl.appendChild(Object.assign(document.createElement('span'), { className: 'inv-gap' })); continue; }
     const item = i < 0 ? { name: 'PICKAXE' } : player.slots[i];
-    const info = item && WEAPONS[item.name];
+    const info = item && slotStats(item);
     const el = document.createElement('div');
     el.className = `inv-slot${item ? '' : ' empty'}${i < 0 ? ' fixed' : ''}${i === inventory.selected ? ' selected' : ''}${i === player.active ? ' held' : ''}`;
     el.dataset.i = String(i);
@@ -39,7 +40,7 @@ function renderInventory() {
   }
   const item = inventory.selected < 0 ? { name: 'PICKAXE' } : player.slots[inventory.selected];
   if (item) {
-    const info = WEAPONS[item.name];
+    const info = slotStats(item);
     invDetailEl.innerHTML = `<span class="rar ${info.rarity}">${info.rarity.toUpperCase()}${info.consumable ? ' · HEALING' : info.melee ? ' · TOOL' : ' · WEAPON'}</span><h3>${item.name}</h3>${itemLine(item)}`;
   } else invDetailEl.innerHTML = '<h3>EMPTY SLOT</h3>Drag an item here to move it.';
   invAmmoEl.innerHTML = Object.keys(AMMO_NAMES).map((type) => `<div><b>${player.pools[type]}</b>${AMMO_NAMES[type]}</div>`).join('');

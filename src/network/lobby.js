@@ -282,7 +282,7 @@ function clientReceive(msg) {
       break;
     case 'dmg':
       if (!(msg.a > 0) || msg.a > 300) break;
-      if (match.state === 'ground' || match.state === 'gliding') damagePlayer(msg.a, msg.src || 'bot', msg.by || '', typeof msg.n === 'string' ? msg.n.slice(0, 14) : '');
+      if (match.state === 'ground' || match.state === 'gliding') damagePlayer(msg.a, msg.src || 'bot', msg.by || '', typeof msg.n === 'string' ? msg.n.slice(0, 14) : '', Number.isFinite(msg.x) && Number.isFinite(msg.z) ? msg : null);
       break;
     case 'feed':
       if (typeof msg.text === 'string' && !msg.text.endsWith(` ${squad.members[0].name}`)) showToast(msg.text.slice(0, 60));

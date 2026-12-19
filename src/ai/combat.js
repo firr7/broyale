@@ -1,3 +1,4 @@
+import { itemStats } from '../config/arsenal.js';
 import * as THREE from 'three';
 import { clamp, lerp, rand } from '../core/math.js';
 import { fireFx, muzzleWorld } from '../character/avatar.js';
@@ -33,8 +34,8 @@ function botSwing(bot, enemy, distance) {
   }
   if (distance > bot.stats.range || sight !== 0 || Math.random() > 0.85 * bot.skill) return;
   const damage = bot.stats.damage * rand(0.9, 1.1);
-  if (enemy === player) damagePlayer(damage, 'bot', '', bot.name);
-  else if (enemy.remoteId) sendTo(enemy.id, { t: 'dmg', a: r2(damage), n: bot.name });
+  if (enemy === player) damagePlayer(damage, 'bot', '', bot.name, bot.pos);
+  else if (enemy.remoteId) sendTo(enemy.id, { t: 'dmg', a: r2(damage), n: bot.name, x: r2(bot.pos.x), z: r2(bot.pos.z) });
   else damageBot(enemy, damage * BOT_VS_BOT * 1.6, false, bot.pos);
 }
 
@@ -57,7 +58,7 @@ function botShoot(bot, enemy, distance) {
     if (behind < 3.5) return;
   }
   if (enemy === player || enemy.remoteId || enemy.mate) callSquad(bot.pos.x, bot.pos.z);
-  fireFx(bot.mesh);
+  fireFx(bot.mesh, itemStats(bot.weapon, bot.rarity).kick.pose);
   muzzleWorld(bot.mesh, bot.held, tmpA);
   bot.magLeft--;
   const st = bot.stats;
@@ -94,8 +95,8 @@ function botShoot(bot, enemy, distance) {
   let damage = st.damage * rand(0.85, 1.15);
   if (st.shotgun) damage *= 1 - 0.6 * clamp(distance / st.range, 0, 1);
   else if (Math.random() < 0.12) damage *= 1.5; // the odd headshot
-  if (isPlayer) damagePlayer(damage, 'bot', '', bot.name);
-  else if (isFriend) sendTo(enemy.id, { t: 'dmg', a: r2(damage), n: bot.name });
+  if (isPlayer) damagePlayer(damage, 'bot', '', bot.name, bot.pos);
+  else if (isFriend) sendTo(enemy.id, { t: 'dmg', a: r2(damage), n: bot.name, x: r2(bot.pos.x), z: r2(bot.pos.z) });
   else damageBot(enemy, damage * BOT_VS_BOT, false, bot.pos);
 }
 

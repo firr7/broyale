@@ -14,7 +14,7 @@ const joinStatus = (text, kind = '') => {
 };
 
 /* ---------- networking state ---------- */
-const NET_VERSION = 'skyfall-net-18';
+const NET_VERSION = 'skyfall-net-19';
 const urlParams = new URLSearchParams(location.search);
 const netSupported = typeof window.RTCPeerConnection === 'function' && !urlParams.has('offline');
 const peerOptions = () => {

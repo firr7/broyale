@@ -26,7 +26,7 @@ function makeVillages() {
         const r = 26 + size.d / 2 - 7 + random() * 2;
         const x = place.x + Math.cos(a) * r, z = place.z + Math.sin(a) * r;
         const angle = Math.atan2(place.x - x, place.z - z);
-        makeBuilding(x, z, angle, { ...size, wallHex: theme.walls[k % theme.walls.length], roofHex: theme.roofs[Math.floor(random() * theme.roofs.length)] });
+        makeBuilding(x, z, angle, { ...size, place, wallHex: theme.walls[k % theme.walls.length], roofHex: theme.roofs[Math.floor(random() * theme.roofs.length)] });
       });
       LANDMARKS[place.theme](place);
       continue;
@@ -42,8 +42,8 @@ function makeVillages() {
       const angle = Math.atan2(wfx, wfz);
       const wallHex = theme.walls[(k + Math.floor(random() * 3)) % theme.walls.length];
       const roofHex = theme.roofs[Math.floor(random() * theme.roofs.length)];
-      if (spec.floors) makeBlock(x, z, angle, { ...spec, wallHex, roofHex });
-      else makeBuilding(x, z, angle, { ...spec, wallHex, roofHex });
+      if (spec.floors) makeBlock(x, z, angle, { ...spec, place, wallHex, roofHex });
+      else makeBuilding(x, z, angle, { ...spec, place, wallHex, roofHex });
     });
     // streets
     place.roads = (plan.roads || []).map(([lx, lz, len, wid]) => {

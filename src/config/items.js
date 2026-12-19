@@ -22,6 +22,6 @@ const RARITY_ACCENT = { common: '#9aa39a', uncommon: '#5fae4a', rare: '#3f8fd8',
 
 const AMMO_AMOUNT = { light: 24, medium: 30, shells: 8 };
 
-const RARITY_COLORS = { common: '#cfd6c8', uncommon: '#7ee06a', rare: '#5fb4ff', epic: '#c780ff' };
+const RARITY_COLORS = { common: '#cfd6c8', uncommon: '#7ee06a', rare: '#5fb4ff', epic: '#c780ff', legendary: '#ffac35' };
 
 export { RARITY_COLORS, AMMO_AMOUNT, WEAPONS, WEAPON_NAMES, CONSUMABLES, AMMO_NAMES, RARITY_ACCENT };

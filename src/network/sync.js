@@ -306,7 +306,13 @@ function hitHuman(rec, amount) {
 /** Damage you dealt to a bot: applied directly, or sent to the host when you're a guest. */
 function hitBot(bot, amount) {
   if (isClient()) {
-    if (net.hostConn && net.hostConn.open) { net.hostConn.send({ t: 'hit', b: bot.id - 1, d: Math.round(amount * 10) / 10 }); net.hitsSent++; }
+    if (net.hostConn?.open) {
+      const d = Math.round(amount * 10) / 10;
+      net.hostConn.send({ t: 'hit', b: bot.id - 1, d });
+      net.hitsSent++;
+      // Predict shield depletion between host snapshots, as for human targets.
+      bot.shield = Math.max(0, (bot.shield || 0) - d);
+    }
     return false;
   }
   return damageBot(bot, amount, true, player.pos);

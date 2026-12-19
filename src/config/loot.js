@@ -1,3 +1,4 @@
+import { rollTier } from './arsenal.js';
 import { WEAPONS } from './items.js';
 
 /* ---- what a chest holds (shared by players and bots) ---- */
@@ -14,10 +15,10 @@ function rollConsumable() {
 function rollWeapon(floor = false) {
   let r = Math.random();
   for (const [name, chance] of LOOT_WEAPONS[floor ? 'floor' : 'chest']) {
-    if (r < chance) return { name, ammo: WEAPONS[name].mag };
+    if (r < chance) return { name, rarity: rollTier(floor), ammo: WEAPONS[name].mag };
     r -= chance;
   }
-  return { name: 'SIDEARM', ammo: WEAPONS.SIDEARM.mag };
+  return { name: 'SIDEARM', rarity: rollTier(floor), ammo: WEAPONS.SIDEARM.mag };
 }
 /** A chest always has a weapon, usually a heal or shield too, plus ammo. */
 function rollChest() {

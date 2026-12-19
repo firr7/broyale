@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { $ } from '../ui/query.js';
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#a9c7bd');
-scene.fog = new THREE.FogExp2('#a9c7bd', 0.0015);
+scene.background = new THREE.Color('#94d3ef');
+scene.fog = new THREE.FogExp2('#94d3ef', 0.00137);
 const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.1, 1900);
 // graphics option: HIGH draws at up to 1.5× (sharp on phones), BALANCED at 1×, FAST at 0.75× (for weaker devices)
 const GRAPHICS = { high: 1.5, balanced: 1, fast: 0.75 };
@@ -21,8 +21,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 $('#game').append(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight('#e5f5e5', '#565648', 2.15));
-const sun = new THREE.DirectionalLight('#fff0ce', 3.5);
+scene.add(new THREE.HemisphereLight('#d6eeff', '#ae7753', 1.9));
+const sun = new THREE.DirectionalLight('#ffdfad', 3.95);
 sun.position.set(-240, 460, 200);
 sun.castShadow = true;
 // the shadow map is drawn once for the whole (static) island, so it has to cover all of it

@@ -19,7 +19,7 @@ import { broadcast } from '../network/transport.js';
  * How far shots can stray (radians) right now: wide while running and very wide in the air,
  * tighter when aiming and tightest when crouched and aiming. Shooting adds bloom that settles back.
  */
-function playerSpread(weapon = WEAPONS[player.weapon]) {
+function playerSpread(weapon = player.stats) {
   if (!weapon.spread) return 0;
   const anim = playerMesh.userData.anim;
   // shotguns barely care about moving or jumping (like in Fortnite) and don't bloom
@@ -40,7 +40,7 @@ function updateCrosshair(dt) {
   el.classList.toggle('hit', match.hitMarkerTimer > 0);
   player.bloom = Math.max(0, player.bloom - dt * (match.time - player.lastShot < 0.12 ? 0.4 : 2.6));
   if (!show) return;
-  const weapon = WEAPONS[player.weapon];
+  const weapon = player.stats;
   const mode = weapon.melee ? 'melee' : weapon.consumable ? 'item' : weapon.pellets > 1 ? 'shotgun' : 'gun';
   if (mode !== crosshairMode) {
     crosshairMode = mode;
@@ -133,7 +133,7 @@ function interact() {
 
 function startReload() {
   if (match.state !== 'ground' || player.reloading) return;
-  const weapon = WEAPONS[player.weapon];
+  const weapon = player.stats;
   if (weapon.melee || weapon.consumable) return;
   if (player.ammo >= weapon.mag) return;
   if (player.reserve <= 0) { showToast('OUT OF AMMO'); return; }
@@ -145,7 +145,7 @@ function startReload() {
 }
 
 function finishReload() {
-  const weapon = WEAPONS[player.weapon];
+  const weapon = player.stats;
   const take = Math.min(weapon.mag - player.ammo, player.reserve);
   player.ammo += take;
   player.reserve -= take;

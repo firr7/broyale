@@ -1,3 +1,4 @@
+import { resetFeedback } from '../ui/damage.js';
 import { SQUAD_MAX } from '../config/modes.js';
 import { ISLANDS } from '../world/terrain.js';
 import { resetDestruction } from '../building/destruction.js';
@@ -39,6 +40,7 @@ function startMatch(netStart = null) {
   const friends = !guest && isParty(match.mode) && net.role === 'host'
     ? squad.members.filter((m) => m.friend && net.conns.get(m.id) && net.conns.get(m.id).open) : [];
   net.online = guest || friends.length > 0;
+  resetFeedback();
   player.place = null;
   player.killer = '';
   net.fx.length = 0;
@@ -73,6 +75,7 @@ function startMatch(netStart = null) {
   Object.assign(player, {
     health: 100, shield: 0, alive: true, eliminations: 0, using: null,
     slots: [null, null, null, null, null], active: -1, pools: { light: 0, medium: 0, shells: 0 }, // like Fortnite: just the pickaxe
+    recoil: { up: 0, side: 0, recovery: 0 }, bloom: 0,
     pitch: -0.35, jumpVelocity: 0, grounded: false, reloading: false, lastShot: -10, swapStart: -10, swingStart: -10,
     aiming: false, sprinting: false, crouching: false, stormTick: 0, deathCause: '',
     yaw: Math.atan2(-busRoute.dir.x, -busRoute.dir.z) + 0.55,

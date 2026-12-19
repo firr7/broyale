@@ -1,3 +1,4 @@
+import { slotStats, itemStats } from '../config/arsenal.js';
 import { WEAPONS, AMMO_NAMES } from '../config/items.js';
 import { sounds, playSample, cancelReload, playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
@@ -39,16 +40,19 @@ function fallbackSlot() {
   return player.slots.findIndex((slot) => slot);
 }
 /**
- * Put a weapon in the first free slot. Duplicates just give ammo. With a full inventory the weapon
+ * Put a weapon in the first free slot. Better duplicates upgrade in place. All duplicates add their loaded rounds to reserves. With a full inventory the weapon
  * replaces the held slot (the old item drops at your feet); holding the pickaxe it stays on the ground.
  */
-function giveWeapon(name, ammo = 0, loaded = null) {
-  const info = WEAPONS[name];
+function giveWeapon(name, ammo = 0, loaded = null, rarity) {
+  const info = itemStats(name, rarity);
   if (info.ammo) player.pools[info.ammo] += ammo;
   const existing = player.slots.findIndex((slot) => slot && slot.name === name);
   if (existing >= 0) {
     if (loaded && info.ammo) player.pools[info.ammo] += loaded;
-    return { index: existing, duplicate: true };
+    const slot = player.slots[existing];
+    const upgraded = info.rank > slotStats(slot).rank;
+    if (upgraded) slot.rarity = info.rarity;
+    return { index: existing, duplicate: true, upgraded };
   }
   let index = player.slots.findIndex((slot) => !slot);
   let replaced = null;
@@ -58,7 +62,7 @@ function giveWeapon(name, ammo = 0, loaded = null) {
     replaced = player.slots[index];
     dropItem(replaced, player.pos);
   }
-  player.slots[index] = { name, ammo: loaded ?? info.mag };
+  player.slots[index] = { name, rarity: info.rarity, ammo: loaded ?? info.mag };
   if (player.active < 0 || index === player.active) selectSlot(index, true);
   return { index, replaced: replaced && replaced.name };
 }
@@ -86,7 +90,7 @@ function giveItem(name, count) {
 
 function pickUpDrop(drop) {
   const { item } = drop;
-  const info = WEAPONS[item.name];
+  const info = slotStats(item);
   if (info.consumable) {
     const left = giveItem(item.name, item.count);
     if (left === item.count) {
@@ -105,10 +109,11 @@ function pickUpDrop(drop) {
       else removeDrop(drop);
     }
   } else {
-    const result = giveWeapon(item.name, 0, item.ammo);
+    const result = giveWeapon(item.name, 0, item.ammo, item.rarity);
     if (result.full) { showToast('INVENTORY FULL · HOLD A SLOT TO SWAP IT'); return; }
     removeDrop(drop);
-    if (result.duplicate) showToast(`${item.name} ALREADY OWNED · +${item.ammo} ${AMMO_NAMES[info.ammo]} AMMO`);
+    if (result.upgraded) showToast(`UPGRADED · ${info.rarity.toUpperCase()} ${item.name}`);
+    else if (result.duplicate) showToast(`${item.name} ALREADY OWNED · +${item.ammo} ${AMMO_NAMES[info.ammo]} AMMO`);
     else showToast(result.replaced ? `SWAPPED ${result.replaced} FOR ${item.name}` : `${info.rarity.toUpperCase()} ${item.name} · SLOT ${result.index + 1}`);
   }
   playTone(560, 0.08, 0.08, 'triangle');
@@ -158,7 +163,7 @@ function dropFromSlot(i, one = false) {
   const item = player.slots[i];
   if (!item) return;
   if (match.state !== 'ground') { showToast('LAND FIRST TO DROP ITEMS'); return; }
-  const info = WEAPONS[item.name];
+  const info = slotStats(item);
   let dropped;
   if (info.consumable && one && item.count > 1) {
     item.count--;

@@ -19,7 +19,8 @@ import { tryBuild, editClick } from '../building/controls.js';
 import { edit } from '../building/editState.js';
 import { occluderHit, hasLineOfSight } from '../physics/sight.js';
 import { botNoise } from '../ai/targeting.js';
-import { spawnDamageNumber } from '../ui/damage.js';
+import { kickAim } from './feedback.js';
+import { showHit } from '../ui/damage.js';
 import { net } from '../network/session.js';
 import { STATE_CODES } from '../network/protocol.js';
 import { shareShot, hitHuman, hitBot } from '../network/sync.js';
@@ -90,9 +91,8 @@ function swingPickaxe() {
     tmpB.set(at.x - fx * 0.5, at.y + 2.2, at.z - fz * 0.5);
     spawnImpact(tmpB, '#ff6a5a');
     match.hitMarkerTimer = 0.14;
-    const hadShield = (target.shield || 0) > 0;
+    showHit(tmpB, target, weapon.damage, false);
     const killed = target.remoteId ? hitHuman(target, weapon.damage) : hitBot(target, weapon.damage);
-    spawnDamageNumber(tmpB, weapon.damage, hadShield ? 'shield' : '');
     playTone(killed ? 1100 : 700, 0.05, 0.1, 'triangle');
     if (killed) showToast('PICKAXE ELIMINATION');
     return;
@@ -138,7 +138,7 @@ function tryShoot(held = false) {
   if (match.time - player.swapStart < 0.3) return;
   if (edit.b) { editClick(); return; }
   if (player.build) { tryBuild(held); return; }
-  const weapon = WEAPONS[player.weapon];
+  const weapon = player.stats;
   if (weapon.consumable) { startUse(); return; }
   if (weapon.melee) { swingPickaxe(); return; }
   if (match.time - player.lastShot < weapon.rate) return;
@@ -150,7 +150,8 @@ function tryShoot(held = false) {
   }
   player.lastShot = match.time;
   player.ammo--;
-  fireFx(playerMesh);
+  fireFx(playerMesh, weapon.kick.pose);
+  kickAim(player.recoil, weapon.kick, player.aiming, player.crouching);
   botNoise(player.pos.x, player.pos.z, 0, 125);
   playGunshot(player.weapon, 0.3);
   camera.updateMatrixWorld();
@@ -218,9 +219,8 @@ function tryShoot(held = false) {
   }
   for (const [build, entry] of hitsByBuild) hitPiece(build, entry.damage, entry.point, true);
   for (const [bot, entry] of hitsByBot) {
-    const hadShield = (bot.shield || 0) > 0;
+    showHit(entry.point, bot, entry.damage, entry.head);
     if (bot.remoteId ? hitHuman(bot, entry.damage) : hitBot(bot, entry.damage)) killed = true;
-    spawnDamageNumber(entry.point, entry.damage, entry.head ? 'head' : hadShield ? 'shield' : '');
   }
   if (hitAny) {
     match.hitMarkerTimer = 0.14;

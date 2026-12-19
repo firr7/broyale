@@ -7,7 +7,7 @@ import { ISLANDS, THEMES, locations, terrainY } from './terrain.js';
    ===================================================================== */
 function makeIsland() {
   // one sea for both islands
-  const water = new THREE.Mesh(new THREE.CircleGeometry(4400, 96), new THREE.MeshStandardMaterial({ color: '#4a7a7e', roughness: 0.3, metalness: 0.15 }));
+  const water = new THREE.Mesh(new THREE.CircleGeometry(4400, 96), new THREE.MeshStandardMaterial({ color: '#258ba1', roughness: 0.3, metalness: 0.15 }));
   water.rotation.x = -Math.PI / 2;
   water.position.set(1300, -10.5, 150);
   water.receiveShadow = true;
@@ -19,8 +19,8 @@ function makeIsland() {
 /** Ground mesh (polar grid out to the coastline, vertex-coloured) and the beach strip of one island. */
 function buildLand(isl, rings, segments) {
   const vertices = [], colors = [], indices = [];
-  const grass = new THREE.Color('#617c4d'), grassDark = new THREE.Color('#4f6b40'), sandTint = new THREE.Color('#c6b67d');
-  const highTint = new THREE.Color('#89905d');
+  const grass = new THREE.Color('#659046'), grassDark = new THREE.Color('#477739'), sandTint = new THREE.Color('#e1b976');
+  const highTint = new THREE.Color('#9eaa57');
   const wheat = new THREE.Color('#c9b061'), wheatDark = new THREE.Color('#a9a04f'), gravel = new THREE.Color('#8f8b80'), moss = new THREE.Color('#7fa37a');
   const plazaColors = Object.fromEntries(Object.entries(THEMES).map(([key, theme]) => [key, new THREE.Color(theme.plaza)]));
   const tint = new THREE.Color();

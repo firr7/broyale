@@ -18,9 +18,11 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Modifica | Punto di partenza | Altri file utili |
 | --- | --- | --- |
 | Danni, cadenza, cure e munizioni | `config/items.js` | `combat/weapons.js`, `combat/items.js` |
+| Rarità e rinculo | `config/arsenal.js` | `combat/feedback.js`, `graphics/camera.js`, `gameplay/inventory.js` |
+| Danni visibili, direzione e rottura scudo | `ui/damage.js` | `combat/feedback.js`, `engine/audio.js`, `style.css` |
 | Contenuto dei forzieri | `config/loot.js` | `gameplay/loot.js`, `world/chestSearch.js` |
 | Bot e compagni | `config/bots.js` | `ai/update.js`, `ai/targeting.js`, `ai/navigation.js`, `ai/squad.js` |
-| Località, edifici, paesaggio | `config/locations.js` | `world/layouts.js`, `world/buildings.js`, `world/landmarks.js`, `world/terrain.js` |
+| Località, edifici, paesaggio | `config/locations.js` | `world/layouts.js`, `world/buildings.js`, `world/architecture.js`, `world/landmarks.js`, `world/terrain.js` |
 | Modifiche alle costruzioni | `building/patterns.js` | `building/shapes.js`, `building/wallCuts.js`, `building/structures.js`, `building/controls.js` |
 | Materiali, costi e resistenza | `config/building.js` | `building/controls.js`, `building/structures.js`, `building/destruction.js` |
 | Tempesta e dimensione della lobby | `config/storm.js`, `config/modes.js` | `match/storm.js`, `match/lifecycle.js` |
@@ -30,6 +32,12 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js` |
 | Inventario e interfaccia | `gameplay/inventory.js`, `ui/inventory.js` | `ui/hud.js`, `ui/map.js`, `style.css`, `../index.html` |
 | Partite online | `network/lobby.js`, `network/sync.js` | `network/session.js`, `network/protocol.js`, `network/results.js` |
+
+## Armi e località
+
+La rarità appartiene al singolo oggetto. Per le statistiche effettive usa `slotStats(item)` o `itemStats(name, rarity)`. Gli ID delle armi restano stabili. Con `?debug&offline` puoi provare `window.__game.weapon('RANGER AR', 'legendary')` durante una partita. Il protocollo `skyfall-net-19` include la provenienza del colpo per gli indicatori direzionali. Aggiorna entrambi i client prima delle prove.
+
+Per cambiare un edificio scegli il tema della località e modifica le finiture in `world/architecture.js`. Le decorazioni fanno parte dei pezzi distruttibili e non hanno collisioni proprie. Mantieni la stessa altezza del colmo per geometria e calcolo del piano di appoggio.
 
 ## Come si svolge una partita
 
