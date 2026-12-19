@@ -17,13 +17,14 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 
 ## Ultimo passaggio di consegne
 
-Stato del gioco verificato sul commit [90d3427](https://github.com/firr7/broyale/commit/90d34270ff513dc61333a86e989b302b6d8311d2) del 19 dicembre 2026. Per le novità successive consulta la [cronologia di main](https://github.com/firr7/broyale/commits/main/).
+19 dicembre 2026. Base delle modifiche alle costruzioni [a85e276](https://github.com/firr7/broyale/commit/a85e276d812a356f4a2490af7fa8096033e3b588). Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
 
 - **Struttura.** La [PR 1](https://github.com/firr7/broyale/pull/1) ha separato il gioco in moduli ES e introdotto configurazioni condivise, indici spaziali e test. La [PR 2](https://github.com/firr7/broyale/pull/2) distingue i pacchetti di GitHub Pages per tentativo di pubblicazione.
 - **Lancio.** Dopo l’uscita dal bus o dal furgone c’è la caduta libera. Spazio apre il deltaplano, che si apre anche automaticamente a 55 m dal terreno o da un tetto. La caduta libera è un flag durante `gliding`, anche per i bot.
 - **Piccone.** La [PR 3](https://github.com/firr7/broyale/pull/3) conserva il modello originale. A riposo il manico attraversa la vita e sale verso destra. La sinistra resta alla base, la destra parte vicino alla testa e scorre verso la sinistra durante i colpi alternati. Le misure delle braccia vengono dal modello 3D. Il colpo dura 0,5 s e l’impatto visivo è al 30% del movimento. Danni e cadenza sono gestiti separatamente.
-- **Verificato.** 11 test automatici, build, prove locali in Chromium con bot nelle tre modalità, presa delle dita durante due colpi e cambio al fucile. [Pubblicazione riuscita](https://github.com/firr7/broyale/actions/runs/50511647711).
-- **Da verificare.** Il collegamento WebRTC reale tra due dispositivi è scaduto nell’ambiente di prova. Il test locale con trasporto simulato copre ingresso e muro condiviso. Per completare la prova reale servono due client della stessa versione, ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
+- **Costruzioni.** Il pavimento usa una griglia 2×2. Muri e rampe restano 3×3. Le forme valide sono in `src/building/patterns.js`. L’editor mostra il nome della forma e conserva una selezione non valida per correggerla. Le rampe terminano sul bordo della cella e, salendo, il pavimento davanti si aggancia al livello di arrivo. I tronchi bloccano il passaggio solo fino alla loro altezza.
+- **Verificato.** 16 test automatici, build e Chromium con bot nelle tre modalità. Controllati il raccordo tra due rampe, gli archi, i quattro quadranti e la riapertura di un foro. Con due client locali e trasporto simulato l’host ha accettato un arco, scartato una modifica arbitraria e sincronizzato il ripristino.
+- **Da verificare.** Per provare WebRTC reale usa due dispositivi aggiornati, ingresso con codice, avvio, modifica di un pavimento condiviso in squadra, uscita e rientro.
 - **Prossima attività.** Nessuna funzionalità successiva concordata. Coni e materiali multipli sono assenti nella versione verificata.
 
 ## Come funziona il gioco
@@ -34,7 +35,7 @@ Stato del gioco verificato sul commit [90d3427](https://github.com/firr7/broyale
 | Squad | Verdant Reach, squadra fino a 4 con amici o compagni IA, 30 partecipanti totali |
 | Versus | Skirmish Isle, da 2 a 8 partecipanti, tutti contro tutti, solo gli avversari IA aggiunti nella lobby |
 
-Il giocatore atterra con il piccone, raccoglie armi e cure, combatte ed evita la tempesta. Le strutture distruttibili forniscono un materiale unico per muri, pavimenti e rampe. Il gioco supporta modifiche su griglia 3×3 e crolli quando viene a mancare il sostegno.
+Il giocatore atterra con il piccone, raccoglie armi e cure, combatte ed evita la tempesta. Le strutture distruttibili forniscono un materiale unico per muri, pavimenti e rampe. Il gioco supporta modifiche su griglia 2×2 o 3×3 secondo il pezzo e crolli quando viene a mancare il sostegno.
 
 ## Dove iniziare una modifica
 
@@ -55,7 +56,7 @@ Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per 
 
 - Per il codice esegui `npm test` e `npm run build`. Per modifiche visive o di gameplay usa anche `npm run test:browser` con Chromium disponibile. Per le animazioni controlla la vista da dietro e di fronte, sia da fermo sia in movimento.
 - Il [workflow](.github/workflows/main.yml) esegue test e build a ogni push su `main`, anche per la documentazione, e pubblica `dist/` su GitHub Pages. Il test Chromium è separato. Distingui sempre una PR aperta, una modifica unita a `main` e una pubblicazione riuscita.
-- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Alla revisione indicata erano `skyfall-v52` e `skyfall-net-17`.
+- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Alla revisione indicata erano `skyfall-v53` e `skyfall-net-18`.
 
 ## Lasciare il progetto alla prossima chat
 

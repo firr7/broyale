@@ -21,6 +21,7 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Contenuto dei forzieri | `config/loot.js` | `gameplay/loot.js`, `world/chestSearch.js` |
 | Bot e compagni | `config/bots.js` | `ai/update.js`, `ai/targeting.js`, `ai/navigation.js`, `ai/squad.js` |
 | Località, edifici, paesaggio | `config/locations.js` | `world/layouts.js`, `world/buildings.js`, `world/landmarks.js`, `world/terrain.js` |
+| Modifiche alle costruzioni | `building/patterns.js` | `building/shapes.js`, `building/wallCuts.js`, `building/structures.js`, `building/controls.js` |
 | Materiali, costi e resistenza | `config/building.js` | `building/controls.js`, `building/structures.js`, `building/destruction.js` |
 | Tempesta e dimensione della lobby | `config/storm.js`, `config/modes.js` | `match/storm.js`, `match/lifecycle.js` |
 | Movimento e visuale | `gameplay/movement.js`, `graphics/camera.js` | `physics/movement.js`, `input/controls.js` |
@@ -68,7 +69,7 @@ npx playwright-core install chromium
 npm run test:browser
 ```
 
-Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, la presa delle dita lungo due colpi alternati, il passaggio al fucile e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
+Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, la presa delle dita lungo due colpi alternati, il passaggio al fucile, le modifiche a muri, pavimenti e rampe, la quota del pianerottolo e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
 
 ## Ottimizzazioni e limiti misurati
 
@@ -82,3 +83,11 @@ Il test ricompila, avvia un server locale temporaneo e verifica il modello del p
 ## Paracadutismo
 
 Il bus vola a 320 m (il furgone di Versus a 210 m), impostati in `match/storm.js`. Uscendo si cade in caduta libera (`player.skydive`): circa 24 m/s, fino a 36 guardando in basso, spostamento con WASD a 17 m/s. Spazio apre il deltaplano; altrimenti si apre da solo a `GLIDER_AUTO_HEIGHT` (55 m sopra il suolo o un tetto, in `character/body.js`). I bot fanno lo stesso (`bot.skydive`, ognuno apre a un'altezza fra 55 e 100 m). In rete lo stato viaggia come bit dei flag esistenti (128 per i giocatori, 64 per i bot), quindi `NET_VERSION` è passato a `skyfall-net-17` e la cache offline a `skyfall-v51`. Dall'uscita all'atterraggio servono circa 24 secondi, come prima con il solo deltaplano.
+
+## Modificare le costruzioni
+
+In `src/building/patterns.js` ogni bit a 1 indica una casella selezionata. L’indice è `j * n + i`, con `n = 2` per il pavimento e `n = 3` per muro e rampa. Sul muro la prima riga è in basso, sul pavimento le coordinate sono X e Z locali, sulla rampa ogni riga segue la salita. Zero ripristina il pezzo. Le maschere del pavimento non sono compatibili con le versioni precedenti a `skyfall-net-18`.
+
+La selezione provvisoria può essere incompleta. `confirmEdit` blocca solo la conferma e mantiene la selezione. `editBuild` convalida la forma anche sull’host prima di aggiornare gli oggetti o ritrasmettere il messaggio. Per aggiungere una forma aggiorna la tabella, le prove in `tests/building.test.js` e la guida. Per un profilo non rettangolare aggiorna anche `wallCut` e `wallCuts.js`. Archi e diagonali usano lo stesso contorno per il disegno e per le collisioni, approssimate a strisce con errore verticale massimo di 5 cm.
+
+Le rampe ammesse hanno una sola fascia continua. `RAMP_SLAB` mantiene le estremità verticali dentro la cella e allinea il piano al bordo del pavimento. Per verificare il raccordo costruisci due rampe consecutive e aggiungi un pavimento sotto la seconda. Controlla la giunzione salendo, poi ripeti con una corsia centrale e con un pavimento modificato.

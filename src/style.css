@@ -1208,3 +1208,18 @@ div.opt { grid-template-columns: 1fr auto; }
 #touch-edit { right: 214px; bottom: 144px; width: 46px; height: 46px; font-size: 8px; }
 #touch-edit.active { background: rgba(255, 210, 60, .4); border-color: #ffd23c; }
 .hud.editing .ammo-readout b { color: #ffd23c; }
+
+.edit-guide {
+  display: none; position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 46vw; padding: 6px 14px 8px; text-align: center; pointer-events: none;
+  background: rgba(8, 20, 49, .88); border-radius: 6px; border-bottom: 2px solid currentColor; color: #87dcff;
+}
+.hud.editing .edit-guide { display: block; }
+.edit-guide.invalid { color: #ffd23c; }
+.edit-guide b { display: block; font: 20px/1.15 var(--head); letter-spacing: 1px; }
+.edit-guide span { display: block; color: white; font: 600 12px/1.4 system-ui, sans-serif; white-space: pre-wrap; }
+@media (max-width: 850px), (max-height: 500px) {
+  .edit-guide { top: max(5px, env(safe-area-inset-top)); padding: 3px 6px; }
+  .edit-guide b { font-size: 15px; }
+  .edit-guide span { font-size: 10px; }
+}

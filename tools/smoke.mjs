@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 import { MATCH_PLAYERS } from '../src/config/modes.js';
 import { PICK_GRIP_Y } from '../src/config/pickaxe.js';
-import { BUILD_COST } from '../src/config/building.js';
+import { BUILD_COST, BUILD_G, BUILD_H } from '../src/config/building.js';
 
 // Exercise the production build on an isolated local server, with no external peers.
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
@@ -88,13 +88,17 @@ try {
   await page.waitForFunction(() => window.__game.state() === 'ground');
   console.log('Solo', solo);
 
-  const play = await page.evaluate((cost) => {
+  const play = await page.evaluate(({ cost, G, H }) => {
     const g = window.__game;
     g.chestAt(0);
     g.use();
     g.weapon('RANGER AR');
     g.item('BANDAGES', 3);
+    const check = (v, message) => { if (!v) throw new Error(message); };
     const tree = g.nearestPiece('TREE');
+    const tx = tree.x + tree.r / 2;
+    check(g.collide(tx, tree.z, tree.y)[0] > tx, 'Trunk must block movement at ground level');
+    check(g.collide(tx, tree.z, tree.y + 40)[0] === tx, 'Trunk must not block builds above it');
     g.hitPiece(tree.id, 1000);
     g.placeAt(15, 5, 0);
     g.mats(2 * cost);
@@ -106,10 +110,31 @@ try {
       opened: g.chestOpened(0), slots: g.slotsNames(), broken: g.pieceInfo(tree.id).broken,
       remaining: g.mats(), mask: g.buildList()[0]?.mask,
     };
-    g.buildMode('wall');
+    check(!g.editBuild(wall.id, 1) && g.buildList()[0].mask === 16, 'Invalid wall edit must preserve window');
+    for (const mask of [9, 18, 36, 27, 54, 200, 416, 0]) check(g.editBuild(wall.id, mask), 'Wall edit ' + mask);
+    // Keep this test above the terrain and finish before the next simulation tick.
+    const x = G * 8.5, z = G * 8.5, y = 120;
+    g.mats(2 * cost);
+    g.setPlayer(x, y, z, 0, -1);
+    g.buildMode('floor');
+    g.build();
+    const floor = g.buildList().at(-1);
+    check(floor.type === 'floor' && g.editBuild(floor.id, 1), 'Floor corner');
+    check(g.ground(x - G/4, z - G/4) < y && g.ground(x + G/4, z - G/4) === y, 'Floor opening');
+    check(!g.editBuild(floor.id, 6) && !g.editBuild(floor.id, 16), 'Reject diagonal and stale 3×3 floor');
+    check(g.editBuild(floor.id, 0) && g.ground(x - G/4, z - G/4) === y, 'Restore floor');
+    g.setPlayer(x, y, z + G/4, 0, 0);
+    g.buildMode('ramp');
+    g.build();
+    const ramp = g.buildList().at(-1);
+    check(ramp.type === 'ramp' && !g.editBuild(ramp.id, 16) && g.editBuild(ramp.id, 455), 'Center lane');
+    check(g.ground(x, z) === y + H/2 && g.ground(x + G/3, z) === y, 'Ramp lanes');
+    g.setPlayer(x, y + H/2, z, 0, 0);
+    check(g.buildPlan('floor').y === y + H, 'Floor snaps to landing');
+    g.buildMode('ramp');
     g.hurt(200);
     return { ...details, end: g.state() };
-  }, BUILD_COST);
+  }, { cost: BUILD_COST, G: BUILD_G, H: BUILD_H });
   console.log('Gameplay', play);
   assert.ok(play.opened && play.broken);
   assert.deepEqual(play.slots.slice(0, 2), ['RANGER AR', 'BANDAGES']);

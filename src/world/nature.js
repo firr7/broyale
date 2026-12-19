@@ -12,9 +12,10 @@ import { TAU } from '../core/math.js';
    ===================================================================== */
 const occluders = [];
 const BROAD_CAP = 650, PINE_CAP = 700, BUSH_CAP = 930, ROCK_CAP = 470;
-const broadTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.42, 0.72, 7, 7).translate(0, 3.5, 0), mats.bark, BROAD_CAP);
+const BROAD_HEIGHT = 7, PINE_HEIGHT = 9;
+const broadTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.42, 0.72, BROAD_HEIGHT, 7).translate(0, BROAD_HEIGHT / 2, 0), mats.bark, BROAD_CAP);
 const broadCrowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), mats.leaf, BROAD_CAP * 3);
-const pineTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.55, 9, 6).translate(0, 4.5, 0), mats.bark, PINE_CAP);
+const pineTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.55, PINE_HEIGHT, 6).translate(0, PINE_HEIGHT / 2, 0), mats.bark, PINE_CAP);
 const pineCones = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0), mats.needles, PINE_CAP * 3);
 const bushes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mats.bush, BUSH_CAP);
 const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mats.rock, ROCK_CAP);
@@ -66,7 +67,7 @@ function makeBroadTree(x, z, s) {
     tintInstance(broadCrowns, random() < 0.5 ? '#4b7a45' : '#5f8a4c');
     instancePiece(piece, broadCrowns, broadCrowns.count - 1);
   }
-  inPiece(piece, () => addCircleCollider(x, z, 0.62 * s + 0.1));
+  inPiece(piece, () => addCircleCollider(x, z, 0.62 * s + 0.1, base, base + BROAD_HEIGHT * s));
   solidSpots.push({ x, z, r: 1.4 * s });
 }
 
@@ -82,7 +83,7 @@ function makePine(x, z, s) {
     tintInstance(pineCones, tier === 2 ? '#3f6e4a' : '#2f5b40', 0.2);
     instancePiece(piece, pineCones, pineCones.count - 1);
   }
-  inPiece(piece, () => addCircleCollider(x, z, 0.5 * s + 0.1));
+  inPiece(piece, () => addCircleCollider(x, z, 0.5 * s + 0.1, base, base + PINE_HEIGHT * s));
   solidSpots.push({ x, z, r: 1.2 * s });
 }
 

@@ -358,7 +358,7 @@ function installDebugHooks() {
     setPlayer(x, y, z, yaw, pitch) { player.pos.set(x, y, z); player.yaw = yaw; player.pitch = pitch; player.grounded = true; },
     placeAt(x, z, yaw, pitch = -0.1) { putPlayer(x, z, yaw, pitch); return [Math.round(player.pos.y * 10) / 10, Math.round(terrainY(x, z) * 10) / 10]; },
         markerCount: () => markers.length,
-    collide: (x, z) => { const p = new THREE.Vector3(x, groundAt(x, z, -Infinity), z); resolveCollisions(p, 0.75); return [p.x, p.z]; },
+    collide: (x, z, y = groundAt(x, z, -Infinity)) => { const p = new THREE.Vector3(x, y, z); resolveCollisions(p, 0.75); return [p.x, p.z]; },
     playerPos: () => [player.pos.x, player.pos.y, player.pos.z],
     houseList: () => houses.map((h) => ({ x: h.x, z: h.z, w: h.w, d: h.d, angle: h.angle, floorY: h.floorY, h: h.h })),
     houses: () => houses.length,
