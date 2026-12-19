@@ -48,7 +48,7 @@ export function cameraCandidates(ray) {
 const buildingParts = new Map();
 const WALL_T = 0.5, DOOR_W = 3.4, DOOR_H = 5, ROOF_OV = 1.3;
 const wallMats = new Map();
-const wallMat = (hex) => {
+export const wallMat = (hex) => {
   if (!wallMats.has(hex)) wallMats.set(hex, mat(hex, 0.88));
   return wallMats.get(hex);
 };
@@ -492,6 +492,18 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
       box(walls, WALL_T, BULKHEAD_H, wz + WALL_T, closedX, top + BULKHEAD_H / 2, cz);
       block(closedX, cz, WALL_T / 2, wz / 2, top - 0.3, top + BULKHEAD_H);
       box(roofM, len + 0.7, 0.4, wz + 0.9, cx, top + BULKHEAD_H + 0.2, cz);
+      if (place?.theme === 'city' && F >= 5) {
+        const y = top + BULKHEAD_H + 0.4;
+        for (let step = 0; step < 3; step++) {
+          const width = 3.6 - step;
+          block(cx, cz, width / 2, width / 2, y + step * 2, y + step * 2 + 2);
+          box(wallMat('#214263'), width, 1.6, width, cx, y + step * 2 + 0.8, cz);
+          box(mats.gold, width + 0.2, 0.4, width + 0.2, cx, y + step * 2 + 1.8, cz);
+        }
+        block(cx, cz, 0.18, 0.18, y + 6, y + 14);
+        box(trim, 0.36, 8, 0.36, cx, y + 10, cz, { collide: false });
+        box(mats.lamp, 0.66, 0.85, 0.66, cx, y + 14, cz, { collide: false });
+      }
       for (const ez of [hole.z0, hole.z1]) box(trim, 0.34, BULKHEAD_H, 0.34, openX, top + BULKHEAD_H / 2, ez, { collide: false });
       generation.pieceNow = null;
       continue;
@@ -657,7 +669,32 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
   return house;
 }
 
+// Bake opaque paint into the vertices after all collision meshes have been
+// built. Extra district palettes then cost no extra draw calls. Keep the
+// original geometry objects so bindPieces still sees their owner and ranges.
+function batchPaint() {
+  const regions = new Map();
+  for (const paint of wallMats.values()) {
+    const parts = buildingParts.get(paint);
+    if (!parts) continue;
+    buildingParts.delete(paint);
+    for (const g of parts) {
+      const pos = g.attributes.position;
+      const key = Math.round(pos.getX(0) / 240) + ',' + Math.round(pos.getZ(0) / 240);
+      if (!regions.has(key)) regions.set(key, []);
+      const colors = new Float32Array(pos.count * 3);
+      for (let j = 0; j < colors.length; j += 3) paint.color.toArray(colors, j);
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      regions.get(key).push(g);
+    }
+  }
+  for (const parts of regions.values()) {
+    buildingParts.set(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), parts);
+  }
+}
+
 function finalizeBuildings() {
+  batchPaint();
   for (const [material, geometries] of buildingParts) {
     const merged = mergeGeometries(geometries);
     // geometries that are also part of a collision mesh were merged there already; drop our references

@@ -22,7 +22,7 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Danni visibili, direzione e rottura scudo | `ui/damage.js` | `combat/feedback.js`, `engine/audio.js`, `style.css` |
 | Contenuto dei forzieri | `config/loot.js` | `gameplay/loot.js`, `world/chestSearch.js` |
 | Bot e compagni | `config/bots.js` | `ai/update.js`, `ai/targeting.js`, `ai/navigation.js`, `ai/squad.js` |
-| Località, edifici, paesaggio | `config/locations.js` | `world/layouts.js`, `world/buildings.js`, `world/architecture.js`, `world/landmarks.js`, `world/terrain.js` |
+| Località, edifici, paesaggio | `config/locations.js`, `config/districts.js` | `world/layouts.js`, `world/buildings.js`, `world/architecture.js`, `world/landmarks.js`, `world/monuments.js`, `world/streets.js`, `world/islands.js`, `world/nature.js` |
 | Modifiche alle costruzioni | `building/patterns.js` | `building/shapes.js`, `building/wallCuts.js`, `building/structures.js`, `building/controls.js` |
 | Materiali, costi e resistenza | `config/building.js` | `building/controls.js`, `building/structures.js`, `building/destruction.js` |
 | Tempesta e dimensione della lobby | `config/storm.js`, `config/modes.js` | `match/storm.js`, `match/lifecycle.js` |
@@ -35,9 +35,15 @@ Tutti i percorsi nella tabella partono da `src/`.
 
 ## Armi e località
 
-La rarità appartiene al singolo oggetto. Per le statistiche effettive usa `slotStats(item)` o `itemStats(name, rarity)`. Gli ID delle armi restano stabili. Con `?debug&offline` puoi provare `window.__game.weapon('RANGER AR', 'legendary')` durante una partita. Il protocollo corrente è `skyfall-net-20`. Aggiorna entrambi i client prima delle prove.
+La rarità appartiene al singolo oggetto. Per le statistiche effettive usa `slotStats(item)` o `itemStats(name, rarity)`. Gli ID delle armi restano stabili. Con `?debug&offline` puoi provare `window.__game.weapon('RANGER AR', 'legendary')` durante una partita. Il protocollo corrente è `skyfall-net-21`. Aggiorna entrambi i client prima delle prove.
 
 Per cambiare un edificio scegli il tema della località e modifica le finiture in `world/architecture.js`. Le decorazioni fanno parte dei pezzi distruttibili e non hanno collisioni proprie. Mantieni la stessa altezza del colmo per geometria e calcolo del piano di appoggio.
+
+Per distinguere due località della stessa famiglia mantieni il tema comune e usa la disposizione o l’isola per le varianti. Le tinte di `config/districts.js` seguono il nome della località. Anche `ui/map.js` legge il colore del terreno e la posizione effettiva del monumento, che a Lowtide è in fondo alla strada.
+
+In `world/landmarks.js` passa un colore esadecimale a `propKit` per le superfici opache. `batchPaint()` trasferisce i colori ai vertici e accorpa le geometrie per zone di 240 metri, conservando i riferimenti dei pezzi distruttibili. Vetro, metalli e materiali luminosi mantengono materiali separati. Le decorazioni basse usano `collide: false`. Per gli ostacoli grandi verifica sia il passaggio dei giocatori sia i raggi dei proiettili.
+
+La spiaggia fa parte del terreno. La fascia di acqua bassa segue la quota del mare e i faraglioni sono oltre il limite giocabile. I ciuffi d’erba hanno un seme separato. Per non spostare oggetti e ID in rete, conserva l’ordine delle chiamate a `world/random.js` anche quando sostituisci modelli.
 
 ## Come si svolge una partita
 
@@ -60,7 +66,7 @@ Per lavori paralleli, condividi la stessa copia aggiornata con chi sviluppa il g
 
 - **Cambiare il costo di un muro insieme agli altri pezzi.** Modifica `BUILD_COST` in `config/building.js`. Lo stesso valore alimenta anteprima, consumo, bot e convalida dell’host. Il test nel browser prende il costo dalla configurazione.
 - **Aggiungere un’arma.** Inseriscila in fondo a `WEAPONS` mantenendo stabili gli indici esistenti. Definisci le statistiche per i bot, aggiorna le probabilità in `config/loot.js` e verifica il modello, l’icona in `icons.js` e il suono in `engine/audio.js`. Le probabilità di ogni tabella devono sommare a 1.
-- **Aggiungere una località.** Parti da una voce di `config/locations.js` e assegna coordinate, isola, tema e disposizione. Verifica pendenze, collisioni, posizione dei forzieri e capacità delle mesh istanziate. La generazione usa semi fissi. Se cambiano gli identificativi della mappa o il formato dei messaggi, aggiorna `NET_VERSION` in `network/session.js` e prova due client della stessa versione.
+- **Aggiungere una località.** Parti da una voce di `config/locations.js` e assegna coordinate, isola, tema e disposizione. Aggiungi i colori con lo stesso nome in `config/districts.js`. Verifica pendenze, collisioni, posizione dei forzieri e capacità delle mesh istanziate. La generazione usa semi fissi. Se cambiano gli identificativi della mappa o il formato dei messaggi, aggiorna `NET_VERSION` in `network/session.js` e prova due client della stessa versione.
 
 ## Stato condiviso
 
@@ -88,10 +94,11 @@ npm run test:multiplayer
 
 Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, la presa delle dita lungo due colpi alternati, il passaggio al fucile, le modifiche a muri, pavimenti e rampe, la quota del pianerottolo e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
 
-Il test multiplayer usa due pagine Chromium e sostituisce PeerJS solo nel server Vite di prova. Usa 75 ms di latenza per tratta, scarta un campione di posizione ogni quattro e simula una coda piena. Verifica anche una rivincita senza ricaricare. Il test di produzione conserva il rendering. Quello di rete lo disabilita per isolare la simulazione.
+Il test multiplayer usa due pagine Chromium e sostituisce PeerJS solo nel server Vite di prova. Usa 75 ms di latenza per tratta, scarta un campione di posizione ogni quattro e simula una coda piena. Il confronto del bottino attende le posizioni di arrivo confermate e le risposte alle raccolte automatiche. Verifica anche una rivincita senza ricaricare. Il test di produzione conserva il rendering. Quello di rete lo disabilita per isolare la simulazione.
 
 ## Ottimizzazioni e limiti misurati
 
+- Nelle stesse quattro inquadrature aeree in Chromium, le chiamate di disegno di Three.js sono scese da 126 a 83 a Highcastle, da 108 a 80 a Crystal Springs, da 141 a 98 a Lowtide e da 115 a 68 a Cove Point rispetto a `1d0d5e9`. Campione a 760×470 con campo visivo di 52°, ombre già calcolate e nessun aggiornamento della mappa delle ombre. Il conteggio dipende dall’inquadratura e non misura gli FPS.
 - Su 1.716 raggi di telecamera, la griglia ha passato a Three.js 4.617 edifici candidati contro 245.388. Gli ostacoli e le distanze coincidevano. La prova verifica anche porte e pareti di 143 edifici.
 - Con 29 bot attivi nel campione di `tests/multiplayer.test.js`, la sezione dei bot occupa 736 caratteri Base64 contro 1.219 della lista JSON. La misura esclude il resto del messaggio e il trasporto. La minimappa viene ridisegnata al massimo 30 volte al secondo.
 

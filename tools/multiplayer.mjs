@@ -33,8 +33,8 @@ try {
     await p.evaluate(async name => {
       const imports = ['match/session', 'match/player', 'match/actors', 'match/menu', 'network/session',
         'network/transport', 'network/sync', 'gameplay/loot', 'gameplay/inventory', 'world/buildings',
-        'world/chests', 'world/pieces', 'world/floors', 'world/layoutId', 'ai/loot', 'combat/damage',
-        'physics/movement', 'building/actions', 'network/motion', 'combat/items', 'engine/scene', 'match/storm'];
+        'world/chests', 'world/pieces', 'world/terrain', 'world/floors', 'world/layoutId', 'ai/loot', 'combat/damage',
+        'physics/movement', 'building/actions', 'building/destruction', 'network/motion', 'combat/items', 'engine/scene', 'match/storm'];
       window.g = Object.assign({}, ...await Promise.all(imports.map(path => import('/src/' + path + '.js'))));
       g.renderer.render = () => {};
       g.squad.members[0].name = name;
@@ -59,6 +59,43 @@ try {
     assert.deepEqual(b, a);
     return a.length;
   };
+  // A NaN in a single decoration can cull an entire merged district.
+  const geometry = await host.evaluate(() => {
+    const seen = new Set();
+    let vertices = 0;
+    g.scene.traverse(obj => {
+      const geo = obj.geometry;
+      if (!geo || seen.has(geo)) return;
+      seen.add(geo);
+      const positions = geo.attributes.position;
+      if (!positions.array.every(Number.isFinite)) throw Error('Invalid 3D coordinates in ' + obj.type);
+      if (geo.attributes.color && geo.attributes.color.count !== positions.count) throw Error('Invalid paint buffer');
+      vertices += positions.count;
+    });
+    for (const p of g.locations) {
+      if (!Number.isFinite(p.landmarkX + p.landmarkZ)) throw Error('Missing landmark at ' + p.name);
+      if (!g.houses.some(h => h.district === p.name)) throw Error('No houses at ' + p.name);
+    }
+    return { vertices, districts: g.locations.length };
+  });
+  assert.ok(geometry.vertices > 0);
+  console.log('Finite 3D geometry', geometry);
+  // Painting by region must not tie neighbouring walls together.
+  await host.evaluate(() => {
+    const tower = g.houses.find(h => h.district === 'SKYLINE' && h.storeys.n === 7);
+    const crown = tower.storeys.bulkPiece;
+    const painted = p => p.ranges.filter(r => r.geometry.attributes.color);
+    const vertices = r => r.geometry.attributes.position.array.subarray(r.start * 3, (r.start + r.count) * 3);
+    const own = painted(crown), wall = painted(tower.storeys.wallPieces[0][0]);
+    if (!own.length || !wall.some(r => own.some(t => t.geometry === r.geometry))) throw Error('Missing shared paint');
+    const before = [...own, ...wall].map(r => vertices(r).slice());
+    const same = (r, i) => vertices(r).every((v, j) => v === before[i][j]);
+    g.breakPiece(crown);
+    if (!own.every(r => vertices(r).every(v => v === 0)) || !crown.colliders.every(c => c.dead)) throw Error('Detached crown');
+    if (!wall.every((r, i) => same(r, i + own.length))) throw Error('Neighbour wall changed');
+    g.resetDestruction();
+    if (!own.every(same) || crown.colliders.some(c => c.dead)) throw Error('Crown did not reset');
+  });
   // Compare the accelerated camera query with a full scene scan. Use
   // twelve approaches per house, including doors, corners and rotated walls.
   const scans = await host.evaluate(() => {
@@ -108,7 +145,9 @@ try {
     wire.delay = 75;
     wire.loss = 4;
     __game.god();
-    __game.land(10, -5);
+    // Keep the ammo test on the two empty Highcastle paths. The old
+    // coordinates were inside a house that can roll its own ammo.
+    __game.land(-15, -10);
   });
   await waitBoth(() => g.match.state === 'ground' && g.other().status === 'alive');
   // Check a door in local coordinates and confirm destruction on both peers.
@@ -134,10 +173,13 @@ try {
   assert.equal(await guest.evaluate(() => g.player.mats), 40);
   console.log('Door passage and confirmed wall break, no extra materials');
   // Freeze one live bot mid-drink. Losing a snapshot must never duplicate its loot.
+  // The door test can also have walked over randomly generated floor loot.
+  await waitBoth(() => g.drops.every(d => !d.pending));
+  const startingAmmo = await both(() => g.player.pools.medium);
   const before = await host.evaluate(() => {
     const bot = g.bots[0];
     bot.status = 'alive';
-    bot.pos.set(10, 17, -5);
+    bot.pos.set(-15, 17, -41);
     bot.frozen = true;
     bot.cooldown = bot.lootScan = 100;
     g.setBotWeapon(bot, 'RANGER AR', 'legendary');
@@ -173,7 +215,7 @@ try {
   const totals = await both(() => g.player.slots.reduce((sum, s) => sum + (s?.count || 0), 0));
   assert.equal(totals[0] + totals[1], 3);
   const reserves = await both(() => g.player.pools.medium);
-  assert.equal(reserves[0] + reserves[1], 30);
+  assert.equal(reserves[0] + reserves[1] - startingAmmo[0] - startingAmmo[1], 30);
   console.log('Concurrent pickup', totals, reserves);
   await guest.evaluate(() => {
     g.sendHost({ t: 'discard', item: { name: 'SMALL SHIELD', count: 999 }, ...g.player.pos });
@@ -203,8 +245,12 @@ try {
   await host.waitForFunction(i => g.other().pos.distanceTo(g.chests[i].position) < 5, chest);
   await guest.evaluate(() => { g.interact(); g.interact(); });
   await Promise.all(pages.map(p => p.waitForFunction(i => g.chests[i].opened, chest)));
-  await waitBoth(() => g.drops.every(d => !d.flying));
-  await guest.waitForTimeout(500);
+  // A local arc can finish before the host's landing packet arrives.
+  // Wait for that packet and subsequent auto-pickup acknowledgements,
+  // even when a software-rendered frame takes longer than the round trip.
+  await waitBoth(() => g.drops.every(d => d.landed));
+  const landingFrame = await guest.evaluate(() => g.net.received);
+  await guest.waitForFunction(n => g.net.received > n + 2 && g.drops.every(d => !d.pending), landingFrame);
   console.log('Shared chest and landing positions', await sameLoot());
   // The host creates one drop after the guest is in reach. A burst of
   // duplicate requests may only award that item once.

@@ -12,6 +12,15 @@ export function facade(place, box, paint, w, d, base, height, windows) {
     box(paint(color), width, h, depth, x, y, z + offset, { collide: false, rot });
   const cream = '#fff0cc', timber = '#643622', iron = '#304457', brass = '#efad37';
   const ends = [-1, 1];
+  if (theme === 'springs' || theme === 'pines' || theme === 'harbor') {
+    // Window boxes attached to the wall, clear of the actual opening.
+    const bloom = place.small || place.layout === 'trail' ? '#f54e85' : '#f4af39';
+    for (const o of windows) if (o.b - base > 1.3) {
+      trim(theme === 'pines' ? timber : cream, o.c, o.b - 0.86, o.w + 0.5, 0.45, 0.9, 0.3);
+      trim('#307553', o.c, o.b - 0.52, o.w + 0.4, 0.31, 0.72, 0.34);
+      for (const t of [-1, 0, 1]) trim(t ? bloom : '#fff3d4', o.c + t * o.w / 3, o.b - 0.32, 0.34, 0.3, 0.46, 0.55, [0, 0, 0.6]);
+    }
+  }
   switch (theme) {
     case 'harbor': {
       const stripe = place.layout === 'street' ? '#167f9d' : '#dc5141';
@@ -29,7 +38,7 @@ export function facade(place, box, paint, w, d, base, height, windows) {
       // White board trim and crossed barn shutters below the windows.
       for (const s of ends) trim(cream, s * (w / 2 - 0.28), base + height / 2, 0.56, height, 0.32);
       for (const o of windows) if (o.b - base > 1.8) {
-        trim('#a32e28', o.c, base + 0.92, 3.1, 1.68);
+        trim(place.island === 'arena' ? '#237763' : '#a32e28', o.c, base + 0.92, 3.1, 1.68);
         for (const s of ends) trim(cream, o.c, base + 0.92, 3.28, 0.17, 0.1, 0.14, [0, 0, s * 0.46]);
       }
       trim(cream, 0, top - 0.42, w, 0.36, 0.32);
@@ -70,7 +79,7 @@ export function facade(place, box, paint, w, d, base, height, windows) {
       break;
     case 'springs':
       trim(cream, 0, top - 0.24, w + 1.1, 0.42, 1.85, 0.53);
-      trim('#1cb9b2', 0, top - 0.49, w + 1, 0.14, 1.8, 0.53);
+      trim(place.small ? '#c53481' : '#1cb9b2', 0, top - 0.49, w + 1, 0.14, 1.8, 0.53);
       for (const s of ends) trim(cream, s * (w / 2 - 0.34), base + height / 2, 0.48, height, 0.64);
       break;
     case 'city':

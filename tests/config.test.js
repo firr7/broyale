@@ -6,6 +6,7 @@ import { ITEM_ICONS } from '../src/icons.js';
 import { botWeaponStats } from '../src/config/bots.js';
 import { stormPhases, arenaPhases } from '../src/config/storm.js';
 import { MATCH_PLAYERS, SQUAD_MAX, VERSUS_MAX } from '../src/config/modes.js';
+import { districts } from '../src/config/districts.js';
 import { locations, THEMES } from '../src/config/locations.js';
 import { islandAt, ISLANDS, terrainY } from '../src/world/terrain.js';
 
@@ -51,5 +52,18 @@ test('Locations have unique names, terrain, themes and the intended island', () 
   for (const { name, x, z, island, theme } of locations) {
     assert.ok(THEMES[theme] && Number.isFinite(terrainY(x, z)), name);
     assert.equal(islandAt(x, z), ISLANDS[island], name);
+  }
+});
+
+test('Every district has its own complete art palette', () => {
+  const soils = new Set();
+  for (const { name } of locations) {
+    const { walls, roofs, leaves, soil, path, rock } = districts[name];
+    assert.ok(walls.length >= 2 && roofs.length >= 2 && leaves.length === 2, name);
+    for (const hex of [...walls, ...roofs, ...leaves, soil, path, ...(rock ? [rock] : [])]) {
+      assert.match(hex, /^#[0-9a-f]{6}$/i, name);
+    }
+    assert.ok(!soils.has(soil), name);
+    soils.add(soil);
   }
 });
