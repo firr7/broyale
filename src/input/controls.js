@@ -123,7 +123,7 @@ document.addEventListener('keydown', (event) => {
   keys.add(event.code);
   if (event.repeat) return;
   if (event.code === 'Space' && match.state === 'bus') beginDrop(false);
-  if (event.code === 'Space' && match.state === 'ground') jump();
+  if (event.code === 'Space' && (match.state === 'ground' || match.state === 'gliding')) jump();
   if (event.code === 'KeyE' && !inventory.open) interact();
   if (event.code === 'KeyR') startReload();
   if (event.code === 'KeyG' && !input.mapOpen && !inventory.open) { if (edit.b) confirmEdit(); else startEdit(); } // edit (like Fortnite)

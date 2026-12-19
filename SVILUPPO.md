@@ -24,6 +24,7 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Materiali, costi e resistenza | `config/building.js` | `building/controls.js`, `building/structures.js`, `building/destruction.js` |
 | Tempesta e dimensione della lobby | `config/storm.js`, `config/modes.js` | `match/storm.js`, `match/lifecycle.js` |
 | Movimento e visuale | `gameplay/movement.js`, `graphics/camera.js` | `physics/movement.js`, `input/controls.js` |
+| Bus, paracadutismo e deltaplano | `match/drop.js`, `gameplay/movement.js` | `match/storm.js` (altezza del bus), `ai/squad.js`, `ai/update.js`, `character/avatar.js` (posa) |
 | Piccone a due mani | `config/pickaxe.js`, `character/pickaxe.js` | `graphics/weapons.js`, `character/avatar.js`, `character/skin.js` |
 | Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js` |
 | Inventario e interfaccia | `gameplay/inventory.js`, `ui/inventory.js` | `ui/hud.js`, `ui/map.js`, `style.css`, `../index.html` |
@@ -77,3 +78,7 @@ Il test ricompila, avvia un server locale temporaneo e verifica il modello del p
 - Nel test sintetico con 380 forzieri e 2.000 ricerche, la griglia ha esaminato 28.829 candidati contro 760.000, con lo stesso risultato per ogni ricerca. Il dato riguarda le ricerche e non permette di stimare gli FPS.
 - Il confronto con la versione iniziale ha confermato 143 edifici, 4.526 elementi distruttibili e 3.000 campioni di altezza identici. Le prove locali della sincronizzazione con trasporto simulato hanno coperto l’ingresso e il muro condiviso. La connessione WebRTC diretta è scaduta nell’ambiente di prova.
 - Vite produce file separati per Three.js, codice di gioco, PeerJS e debug. Il pacchetto Three.js supera la soglia di avviso di 500 kB. La separazione consente di riusare il file nella cache HTTP quando il suo contenuto resta invariato. Il primo caricamento richiede comunque il motore 3D.
+
+## Paracadutismo
+
+Il bus vola a 320 m (il furgone di Versus a 210 m), impostati in `match/storm.js`. Uscendo si cade in caduta libera (`player.skydive`): circa 24 m/s, fino a 36 guardando in basso, spostamento con WASD a 17 m/s. Spazio apre il deltaplano; altrimenti si apre da solo a `GLIDER_AUTO_HEIGHT` (55 m sopra il suolo o un tetto, in `character/body.js`). I bot fanno lo stesso (`bot.skydive`, ognuno apre a un'altezza fra 55 e 100 m). In rete lo stato viaggia come bit dei flag esistenti (128 per i giocatori, 64 per i bot), quindi `NET_VERSION` è passato a `skyfall-net-17` e la cache offline a `skyfall-v51`. Dall'uscita all'atterraggio servono circa 24 secondi, come prima con il solo deltaplano.

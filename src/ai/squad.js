@@ -4,6 +4,7 @@ import { houses } from '../world/buildings.js';
 import { rand } from '../core/math.js';
 import { setCharacterVisible, resetRig } from '../character/avatar.js';
 import { BUS_SCALE } from '../graphics/vehicles.js';
+import { GLIDER_AUTO_HEIGHT } from '../character/body.js';
 import { matchIsland, storm, outsideStorm } from '../match/storm.js';
 import { bus, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
@@ -102,7 +103,10 @@ function dropBot(bot) {
   bot.mesh.position.copy(bot.pos);
   resetRig(bot.mesh, bot.pos.x, bot.pos.z, bot.facing);
   setCharacterVisible(bot.mesh, true);
-  bot.glider.visible = true;
+  // skydiving first, the glider opens lower down (each bot at its own height)
+  bot.skydive = true;
+  bot.deployAt = rand(GLIDER_AUTO_HEIGHT, GLIDER_AUTO_HEIGHT + 45);
+  bot.glider.visible = false;
 }
 
 /** The closest opponent (you, a friend or a bot of another team) within maxDistance — bots go hunting. */
@@ -151,6 +155,7 @@ function chooseBotWander(bot, centerX = bot.pos.x, centerZ = bot.pos.z, spread =
 }
 
 function landBot(bot) {
+  bot.skydive = false;
   bot.status = 'alive';
   bot.landedAt = match.time;
   bot.glider.visible = false;

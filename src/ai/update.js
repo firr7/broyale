@@ -43,10 +43,11 @@ function updateBots(dt) {
       }
       const dx = bot.target.x - bot.pos.x, dz = bot.target.z - bot.pos.z;
       const distance = Math.hypot(dx, dz) || 1;
-      const step = Math.min(distance, dt * (bot.mate ? 10.5 : 8));
+      const step = Math.min(distance, dt * (bot.skydive ? 16 : bot.mate ? 10.5 : 8));
       bot.pos.x += (dx / distance) * step;
       bot.pos.z += (dz / distance) * step;
-      bot.pos.y -= dt * 4.2;
+      bot.pos.y -= dt * (bot.skydive ? 26 : 4.2);
+      if (bot.skydive && bot.pos.y - groundAt(bot.pos.x, bot.pos.z, bot.pos.y) < bot.deployAt) { bot.skydive = false; bot.glider.visible = true; }
       if (distance > 0.6) bot.facing = Math.atan2(dx, dz);
       bot.glider.position.set(bot.pos.x, bot.pos.y + GLIDER_Y, bot.pos.z);
       bot.glider.rotation.y = bot.facing + Math.PI;
@@ -346,7 +347,7 @@ function updateBots(dt) {
       const adt = Math.min(bot.animDt, 0.12);
       bot.animDt = 0;
       animateCharacter(mesh, adt, {
-        facing: bot.facing, pitch: 0, aim: engaged ? 1 : 0, sprint: bot.sprinting, gliding: bot.status === 'gliding', airborne: bot.airborne,
+        facing: bot.facing, pitch: 0, aim: engaged ? 1 : 0, sprint: bot.sprinting, gliding: bot.status === 'gliding', skydive: bot.status === 'gliding' && !!bot.skydive, airborne: bot.airborne,
         firing: mesh.userData.anim.recoil > 0.3, weapon: bot.held,
         reload: bot.reloadUntil ? clamp(1 - (bot.reloadUntil - match.time) / bot.stats.reload, 0, 1) : -1,
         use: bot.using ? (match.time - bot.using.start) / (bot.using.end - bot.using.start) : -1,

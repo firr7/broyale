@@ -25,7 +25,7 @@ function setMatchIsland(isl) {
   activePhases = arena ? arenaPhases : stormPhases;
   stormStart = arena ? isl.max * 1.35 : STORM_START;
   match.busLength = arena ? 26 : 66;
-  match.busAltitude = arena ? 72 : 92;
+  match.busAltitude = arena ? 210 : 320; // way up (like Fortnite): you skydive most of the way down
   bus.userData.body.visible = !arena;
   bus.userData.van.visible = arena;
   setText(document.querySelector('#bus-banner b'), arena ? 'THE VAN IS FLYING' : 'THE BUS IS MOVING');

@@ -7,7 +7,7 @@ import { matchIsland } from './storm.js';
 import { bus, playerMesh, playerGlider, bots } from './actors.js';
 import { player } from './player.js';
 import { match, busRoute } from './session.js';
-import { ui } from '../ui/dom.js';
+import { ui, setText } from '../ui/dom.js';
 import { showToast, updatePhase } from '../ui/hud.js';
 import { dropBot } from '../ai/squad.js';
 import { isClient } from '../network/session.js';
@@ -88,14 +88,18 @@ function beginDrop(auto = false) {
   }
   player.pitch = clamp(player.pitch, -1.2, 0.9);
   player.grounded = false;
+  // skydiving first: the glider opens on Space, or by itself near the ground (gameplay/movement.js)
+  player.skydive = true;
+  player.skydiveTime = 0;
   setCharacterVisible(playerMesh, true);
-  playerGlider.visible = true;
+  playerGlider.visible = false;
   playerMesh.position.copy(player.pos);
   resetRig(playerMesh, player.pos.x, player.pos.z, player.yaw + Math.PI);
   ui['bus-banner'].classList.add('hidden');
   ui['landed-banner'].classList.remove('hidden');
-  updatePhase('GLIDE TO THE ISLAND', 'Steer toward a landing spot');
-  showToast('GLIDER DEPLOYED');
+  setText(ui['landed-banner'], 'SKYDIVING · STEER WITH W A S D · LOOK DOWN TO DIVE · SPACE OPENS THE GLIDER');
+  updatePhase('SKYDIVE TO THE ISLAND', 'The glider opens by itself near the ground');
+  showToast('SKYDIVING');
   if (!isClient()) bots.forEach((bot) => { if (bot.mate) dropBot(bot); });
 }
 

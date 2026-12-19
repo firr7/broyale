@@ -60,7 +60,7 @@ function installDebugHooks() {
     state: () => match.state,
     land(x = locations[0].x + 30, z = locations[0].z + 30) {
       if (match.state === 'bus') beginDrop(true); // (debug: straight down, doors or not)
-      if (match.state === 'gliding') { player.pos.set(x, groundAt(x, z) + 0.1, z); }
+      if (match.state === 'gliding') { player.pos.set(x, groundAt(x, z) + 0.1, z); player.skydive = false; }
     },
     gotoHouse(i, mode) {
       const house = houses[i % houses.length];
@@ -125,7 +125,7 @@ function installDebugHooks() {
     freezeBot(i) { const bot = bots[i]; bot.stats = { ...bot.stats, range: 0 }; bot.detour = 0; bot.wander.copy(bot.pos); bot.cooldown = 999; bot.frozen = true; },
     landBots() {
       for (const bot of bots) if (bot.status === 'bus') dropBot(bot);
-      for (const bot of bots) if (bot.status === 'gliding') { bot.pos.y = groundAt(bot.pos.x, bot.pos.z, -Infinity) + 0.1; }
+      for (const bot of bots) if (bot.status === 'gliding') { bot.pos.y = groundAt(bot.pos.x, bot.pos.z, -Infinity) + 0.1; bot.skydive = false; }
     },
     botInFront(distance = 9, index = null, side = 0) {
       const bot = index != null ? bots[index] : bots.find((b) => b.status !== 'dead');
@@ -153,6 +153,7 @@ function installDebugHooks() {
     glideOver(i) {
       const house = houses[i % houses.length];
       match.state = 'gliding';
+      player.skydive = false;
       playerGlider.visible = true;
       setCharacterVisible(playerMesh, true);
       player.pos.set(house.x, house.floorY + house.h + house.rise + 3.5, house.z);
@@ -336,6 +337,8 @@ function installDebugHooks() {
     },
     teleportNear(x, z) { putPlayer(x, z, player.yaw, -0.1); },
     viewFrom(v) { cameraSettings.debugCam = v; },
+    gliderOpen: () => playerGlider.visible,
+    skydiving: () => !!player.skydive,
     // a lone figure to look at the walk / run cycles: moves along `ang` (relative to where it faces) at `speed`
     animPreview({ x = 0, z = 0, speed = 11, ang = 0, facing = 0, weapon = 'PICKAXE', crouch = false, aim = 0, sprint = false, airborne = false, dt = 1 / 60, frames = 1, reset = false, swing = -1, pitch = 0 } = {}) {
       let ch = this._previewChar;

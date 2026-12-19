@@ -90,7 +90,7 @@ function updateCamera(dt) {
     const lookPitch = gliding ? player.pitch * 0.8 : player.pitch;
     tmpA.set(-Math.sin(player.yaw) * Math.cos(posPitch), Math.sin(posPitch), -Math.cos(player.yaw) * Math.cos(posPitch));
     tmpB.set(-Math.sin(player.yaw) * Math.cos(lookPitch), Math.sin(lookPitch), -Math.cos(player.yaw) * Math.cos(lookPitch));
-    const distance = gliding ? cameraSettings.cameraDistance + 5 : (insideHouse ? 4.8 : cameraSettings.cameraDistance) - aim * 1.1;
+    const distance = gliding ? cameraSettings.cameraDistance + (player.skydive ? 1.5 : 5) : (insideHouse ? 4.8 : cameraSettings.cameraDistance) - aim * 1.1;
     const shoulder = lerp(insideHouse ? 1.6 : shoulderOffset, insideHouse ? 1.35 : 1.75, aim);
     desiredCamera.copy(player.pos).addScaledVector(tmpA, -distance);
     desiredCamera.x += Math.cos(player.yaw) * shoulder;

@@ -34,7 +34,7 @@ const avatarPool = [];
 
 function selfState() {
   const flags = (player.aiming ? 1 : 0) | (player.sprinting ? 2 : 0) | (player.crouching ? 4 : 0) | (!player.grounded ? 8 : 0)
-    | (player.reloading ? 16 : 0) | (match.time - player.swingStart < 0.5 ? 32 : 0) | (player.using ? 64 : 0);
+    | (player.reloading ? 16 : 0) | (match.time - player.swingStart < 0.5 ? 32 : 0) | (player.using ? 64 : 0) | (match.state === 'gliding' && player.skydive ? 128 : 0);
   return [net.myId, r2(player.pos.x), r2(player.pos.y), r2(player.pos.z), r2(player.yaw), r2(player.pitch),
     STATE_CODES[match.state] ?? 5, flags, WEAPON_NAMES.indexOf(player.weapon), Math.round(player.health), Math.round(player.shield), player.alive ? 1 : 0];
 }
@@ -181,7 +181,7 @@ function updateRemoteAvatars(dt) {
     const { mesh, glider } = rec.avatar;
     const visible = rec.seen && rec.alive && (rec.s === STATE_CODES.gliding || rec.s === STATE_CODES.ground);
     if (mesh.visible !== visible) setCharacterVisible(mesh, visible);
-    glider.visible = visible && rec.s === STATE_CODES.gliding;
+    glider.visible = visible && rec.s === STATE_CODES.gliding && !(rec.flags & 128);
     if (!visible) continue;
     if (rec.view.distanceToSquared(rec.pos) > 400) rec.view.copy(rec.pos);
     else rec.view.lerp(rec.pos, 1 - Math.exp(-14 * dt));
@@ -190,7 +190,7 @@ function updateRemoteAvatars(dt) {
     animateCharacter(mesh, dt, {
       facing: rec.yaw + Math.PI, pitch: rec.s === STATE_CODES.gliding ? clamp(rec.pitch, -0.5, 0.5) : rec.pitch,
       aim: !!(rec.flags & 1), sprint: !!(rec.flags & 2), crouch: !!(rec.flags & 4), airborne: !!(rec.flags & 8),
-      gliding: rec.s === STATE_CODES.gliding, firing: mesh.userData.anim.recoil > 0.3, weapon: rec.weapon,
+      gliding: rec.s === STATE_CODES.gliding, skydive: rec.s === STATE_CODES.gliding && !!(rec.flags & 128), firing: mesh.userData.anim.recoil > 0.3, weapon: rec.weapon,
       reload: rec.flags & 16 ? 0.5 : -1, swing: rec.flags & 32 ? (match.time * 2) % 1 : -1, use: rec.flags & 64 ? (match.time * 0.4) % 1 : -1,
     });
     placeBlob(mesh, rec.view.x, rec.view.z, rec.view.y);
@@ -218,7 +218,7 @@ function updateBotPuppets(dt) {
     const near = d2 < 250 * 250;
     if (mesh.visible !== near) setCharacterVisible(mesh, near);
     setCharacterShadow(mesh, d2 < 70 * 70);
-    bot.glider.visible = bot.status === 'gliding';
+    bot.glider.visible = bot.status === 'gliding' && !(bot.netFlags & 64);
     if (bot.glider.visible) {
       bot.glider.position.set(bot.pos.x, bot.pos.y + GLIDER_Y, bot.pos.z);
       bot.glider.rotation.y = bot.facing + Math.PI;
@@ -229,7 +229,7 @@ function updateBotPuppets(dt) {
       const adt = Math.min(bot.animDt, 0.12);
       bot.animDt = 0;
       animateCharacter(mesh, adt, {
-        facing: bot.facing, pitch: 0, aim: !!(bot.netFlags & 1), sprint: !!(bot.netFlags & 2), gliding: bot.status === 'gliding',
+        facing: bot.facing, pitch: 0, aim: !!(bot.netFlags & 1), sprint: !!(bot.netFlags & 2), gliding: bot.status === 'gliding', skydive: bot.status === 'gliding' && !!(bot.netFlags & 64),
         airborne: !!(bot.netFlags & 4), firing: mesh.userData.anim.recoil > 0.3, weapon: bot.held || bot.weapon,
         reload: bot.netFlags & 16 ? (match.time * 0.7) % 1 : -1, use: bot.netFlags & 8 ? (match.time * 0.4) % 1 : -1,
         swing: bot.netFlags & 32 ? (match.time * 2) % 1 : -1,
@@ -253,7 +253,7 @@ function hostSnapshot() {
     st: [storm.index, stage, r2(storm.remaining), r2(storm.radius), r2(storm.center.x), r2(storm.center.y),
       r2(storm.nextCenter.x), r2(storm.nextCenter.y), r2(storm.nextRadius), storm.damage, r2(storm.stageTime)],
     b: bots.map((bot) => [BOT_STATUS.indexOf(bot.status), r2(bot.pos.x), r2(bot.pos.y), r2(bot.pos.z), r2(bot.facing),
-      (bot.aiming ? 1 : 0) | (bot.sprinting ? 2 : 0) | (bot.airborne ? 4 : 0) | (bot.using ? 8 : 0) | (bot.reloadUntil ? 16 : 0) | (match.time - (bot.swingStart ?? -9) < 0.5 ? 32 : 0),
+      (bot.aiming ? 1 : 0) | (bot.sprinting ? 2 : 0) | (bot.airborne ? 4 : 0) | (bot.using ? 8 : 0) | (bot.reloadUntil ? 16 : 0) | (match.time - (bot.swingStart ?? -9) < 0.5 ? 32 : 0) | (bot.status === 'gliding' && bot.skydive ? 64 : 0),
       Math.max(0, Math.round(bot.health)), Math.round(bot.shield || 0), WEAPON_NAMES.indexOf(bot.held)]),
     p: [selfState(), ...[...net.remote.values()].map((rec) => [rec.id, r2(rec.pos.x), r2(rec.pos.y), r2(rec.pos.z), r2(rec.yaw), r2(rec.pitch),
       rec.s, rec.flags, WEAPON_NAMES.indexOf(rec.weapon), rec.health, rec.shield, rec.alive ? 1 : 0])],

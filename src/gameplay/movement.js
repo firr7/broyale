@@ -3,9 +3,9 @@ import { keys, input } from '../input/state.js';
 import { clampToIsland } from '../world/terrain.js';
 import { resolveCollisions } from '../physics/movement.js';
 import { groundAt } from '../world/ground.js';
-import { clamp, approach } from '../core/math.js';
+import { clamp, approach, lerp } from '../core/math.js';
 import { WEAPONS } from '../config/items.js';
-import { GLIDER_Y } from '../character/body.js';
+import { GLIDER_Y, GLIDER_AUTO_HEIGHT } from '../character/body.js';
 import { placeBlob, animateCharacter } from '../character/avatar.js';
 import { playTone } from '../engine/audio.js';
 import { bus, playerMesh, playerGlider } from '../match/actors.js';
@@ -37,7 +37,20 @@ function toggleCrouch(force) {
   ui['crouch-tag'].classList.toggle('hidden', !player.crouching);
 }
 
+/** Skydiving: open the glider (Space, or by itself close to the ground). */
+function deployGlider(auto) {
+  if (match.state !== 'gliding' || !player.skydive) return;
+  player.skydive = false;
+  playerGlider.visible = true;
+  playerGlider.rotation.z = 0;
+  setText(ui['landed-banner'], 'STEER WITH W A S D · YOU CAN LAND ON ROOFS TOO');
+  updatePhase('GLIDE TO THE ISLAND', 'Steer toward a landing spot');
+  showToast(auto ? 'GLIDER DEPLOYED AUTOMATICALLY' : 'GLIDER DEPLOYED');
+  playTone(520, 0.08, 0.08, 'triangle');
+}
+
 function jump() {
+  if (match.state === 'gliding') { if (player.skydive && player.skydiveTime > 0.4) deployGlider(false); return; }
   if (match.state !== 'ground' || !player.grounded) return;
   if (player.crouching) toggleCrouch(false);
   player.grounded = false;
@@ -60,19 +73,25 @@ function updatePlayer(dt) {
     // no keys: drift straight down; any direction key: glide that way
     const steering = move.lengthSq() > 0;
     const lateral = move.x;
+    const diving = !!player.skydive;
     if (steering) {
       move.normalize().applyAxisAngle(upAxis, player.yaw);
-      player.pos.x += move.x * 10.5 * dt;
-      player.pos.z += move.z * 10.5 * dt;
+      // (skydiving you cover ground faster; looking down you fall faster)
+      player.pos.x += move.x * (diving ? 17 : 10.5) * dt;
+      player.pos.z += move.z * (diving ? 17 : 10.5) * dt;
     }
-    player.pos.y -= dt * 3.7;
+    if (diving) {
+      player.skydiveTime += dt;
+      player.pos.y -= dt * lerp(24, 36, clamp(-player.pitch / 0.9, 0, 1));
+      if (player.pos.y - groundAt(player.pos.x, player.pos.z, player.pos.y) < GLIDER_AUTO_HEIGHT) deployGlider(true);
+    } else player.pos.y -= dt * 3.7;
     resolveCollisions(player.pos, 0.75);
     clampToIsland(player.pos);
     playerMesh.position.copy(player.pos);
     playerGlider.position.set(player.pos.x, player.pos.y + GLIDER_Y, player.pos.z);
     playerGlider.rotation.y = player.yaw;
     playerGlider.rotation.z = approach(playerGlider.rotation.z, -lateral * 0.2, 5, dt);
-    animateCharacter(playerMesh, dt, { facing, pitch: clamp(player.pitch, -0.5, 0.5), gliding: true, weapon: player.weapon, reload: -1 });
+    animateCharacter(playerMesh, dt, { facing, pitch: clamp(player.pitch, -0.5, 0.5), gliding: true, skydive: !!player.skydive, weapon: player.weapon, reload: -1 });
     placeBlob(playerMesh, player.pos.x, player.pos.z, player.pos.y);
     if (player.pos.y <= groundAt(player.pos.x, player.pos.z, player.pos.y) + 0.15) {
       match.state = 'ground';
@@ -86,6 +105,7 @@ function updatePlayer(dt) {
       playerMesh.position.copy(player.pos);
       playerGlider.visible = false;
       playerGlider.rotation.z = 0;
+      player.skydive = false;
       ui['landed-banner'].classList.add('hidden');
       updatePhase('ON THE GROUND', 'Find a chest. Gear up. Stay in the zone.');
       showToast('LANDED · FIND A CHEST');
@@ -169,4 +189,4 @@ function updatePlayer(dt) {
   setStyle(ui['reload-bar'], 'width', player.reloading && weaponInfo.reload ? `${(clamp((match.time - player.reloadStart) / weaponInfo.reload, 0, 1) * 100).toFixed(1)}%` : '0%');
 }
 
-export { toggleCrouch, jump, updatePlayer };
+export { toggleCrouch, jump, deployGlider, updatePlayer };

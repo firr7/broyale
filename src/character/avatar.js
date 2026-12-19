@@ -142,6 +142,7 @@ function fireFx(char) {
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const gripTargetR = new THREE.Vector3(), gripTargetL = new THREE.Vector3();
+const _diveHand = new THREE.Vector3();
 const glideHandR = new THREE.Vector3(-0.36, 1.58, 0.05), glideHandL = new THREE.Vector3(0.36, 1.58, 0.05);
 const magPouch = new THREE.Vector3(0.1, 0.35, 0.3);
 
@@ -183,6 +184,7 @@ function animateCharacter(char, dt, o) {
   const vf = (mvx * sy + mvz * cy) * invDt;
   const vs = (mvx * cy - mvz * sy) * invDt;
   const gliding = !!o.gliding;
+  const skydive = gliding && !!o.skydive; // (falling free, before the glider opens)
   const moving = !gliding && a.speed > 0.9;
   const engaged = o.aim > 0.5 || o.firing;
 
@@ -205,7 +207,8 @@ function animateCharacter(char, dt, o) {
   a.aim = approach(a.aim, o.aim ? 1 : 0, 12, dt);
   a.sprint = approach(a.sprint, o.sprint ? 1 : 0, 8, dt);
   a.air = approach(a.air, o.airborne ? 1 : 0, 10, dt);
-  a.glide = approach(a.glide, gliding ? 1 : 0, 6, dt);
+  a.glide = approach(a.glide, gliding && !skydive ? 1 : 0, 6, dt);
+  a.dive = approach(a.dive || 0, skydive ? 1 : 0, 5, dt);
   a.move = approach(a.move, moving || a.turning ? (moving ? 1 : 0.4) : 0, 10, dt);
   a.recoil *= Math.exp(-16 * dt);
   a.crouch = approach(a.crouch || 0, o.crouch ? 1 : 0, 12, dt);
@@ -253,6 +256,10 @@ function animateCharacter(char, dt, o) {
     thigh = lerp(thigh, 0.1 + sway * 0.06, a.glide);
     knee = lerp(knee, 0.3 + sway * 0.05, a.glide);
     foot = lerp(foot, 0.5, a.glide);
+    // skydiving: lying on the air, knees bent
+    thigh = lerp(thigh, 0.05 + sway * 0.06, a.dive);
+    knee = lerp(knee, 0.95 + sway * 0.08, a.dive);
+    foot = lerp(foot, 0.45, a.dive);
     rig.legs[i].thigh.rotation.x = thigh;
     rig.legs[i].shin.rotation.x = knee;
     rig.legs[i].foot = foot;
@@ -260,12 +267,13 @@ function animateCharacter(char, dt, o) {
     if (i) drop1 = drop; else drop0 = drop;
   }
   const bounce = run * a.move * 0.11 * (0.5 - 0.5 * Math.cos(2 * (a.phase - 0.3)));
-  rig.hips.position.y = lerp(Math.max(drop0, drop1) + FOOT + bounce, HIP_REST, Math.max(a.air, a.glide));
+  rig.hips.position.y = lerp(Math.max(drop0, drop1) + FOOT + bounce, HIP_REST, Math.max(a.air, a.glide, a.dive));
   // pelvis: turns with the leg that swings forward, dips on the side of the swinging leg; weight shifts when idle
   const pelvisTwist = Math.sin(a.phase) * lerp(0.1, 0.17, run) * a.move * (1 - a.crouch * 0.6);
   const pelvisRoll = Math.cos(a.phase) * 0.05 * a.move * (1 - run * 0.4) * (1 - a.crouch);
   rig.hips.rotation.order = 'YXZ';
-  rig.hips.rotation.set(run * 0.05 * a.move, a.legYaw + pelvisTwist, pelvisRoll);
+  // (skydiving: the whole body tips forward, belly down)
+  rig.hips.rotation.set(run * 0.05 * a.move + a.dive * 1.3, a.legYaw + pelvisTwist, pelvisRoll + a.dive * Math.sin(a.t * 1.7) * 0.06);
   rig.hips.position.x = Math.sin(a.phase) * 0.045 * a.move * (1 - run) + Math.sin(a.t * 0.8) * 0.02 * (1 - a.move) * (1 - a.air);
 
   // --- spine / head (the spine undoes the pelvis' turn so the chest faces the aim; free arms let the shoulders
@@ -278,10 +286,10 @@ function animateCharacter(char, dt, o) {
   const spineLean = -lookPitch * 0.22 + lerp(0.06, 0.16, run) * a.move + a.crouch * 0.3 + sprint * 0.2 + a.glide * 0.12 + breathe + a.recoil * 0.04 + a.land * 0.25;
   const shoulders = -pelvisTwist * 0.7 * (1 - a.aim);
   rig.spine.rotation.set(spineLean - run * 0.05 * a.move, spineYaw - a.legYaw - pelvisTwist + shoulders, clamp(-vs * 0.008 * a.move, -0.1, 0.1) - pelvisRoll * 0.8);
-  rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5 + Math.sin(a.phase * 2) * 0.02 * run * a.move, headYaw - shoulders * 0.8, 0);
+  rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5 + Math.sin(a.phase * 2) * 0.02 * run * a.move - a.dive * 0.95, headYaw - shoulders * 0.8, 0);
 
   // --- weapon pose ---
-  const armed = !!o.weapon && a.glide < 0.55;
+  const armed = !!o.weapon && a.glide < 0.55 && a.dive < 0.5;
   for (const name in rig.weapons) {
     const show = armed && name === o.weapon;
     rig.weapons[name].visible = show;
@@ -350,8 +358,15 @@ function animateCharacter(char, dt, o) {
     gripTargetR.lerp(glideHandR, a.glide);
     gripTargetL.lerp(glideHandL, a.glide);
   }
+  if (a.dive > 0.01) {
+    // skydiving: arms spread out to the sides, fluttering in the wind
+    const flutter = Math.sin(a.t * 9) * 0.03;
+    gripTargetR.lerp(_diveHand.set(-0.78, SHOULDER.y + 0.08 + flutter, -0.16), a.dive);
+    gripTargetL.lerp(_diveHand.set(0.78, SHOULDER.y + 0.08 - flutter, -0.16), a.dive);
+  }
   // how each hand holds what it holds (used to orient the model's hands)
   if (a.glide > 0.5) { rig.handR = 'glide'; rig.handL = 'glide'; }
+  else if (a.dive > 0.5) { rig.handR = 'relaxed'; rig.handL = 'relaxed'; }
   else if (item && grips.l) { rig.handR = 'side'; rig.handL = drinking ? 'relaxed' : 'side'; }
   else if (melee) { rig.handR = 'pick'; rig.handL = 'pick'; }
   else { rig.handR = 'grip'; rig.handL = grips.l ? (rlk > 0.3 ? 'relaxed' : 'fore') : 'relaxed'; }
