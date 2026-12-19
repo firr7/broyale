@@ -146,14 +146,19 @@ const _diveHand = new THREE.Vector3();
 const glideHandR = new THREE.Vector3(-0.36, 1.58, 0.05), glideHandL = new THREE.Vector3(0.36, 1.58, 0.05);
 const magPouch = new THREE.Vector3(0.1, 0.35, 0.3);
 
-function solveArm(arm, target) {
+const pickPoles = [new THREE.Vector3(-0.22, -1, -0.08), new THREE.Vector3(0.65, -1, -0.8)];
+function solveArm(arm, target, pickSide) {
+  const holdingPick = pickSide !== undefined;
+  const pole = holdingPick ? pickPoles[pickSide] : arm.pole;
+  const lengths = holdingPick && playerModel?.arms[pickSide];
+  const upper = lengths?.upper ?? ARM_UP, lower = lengths?.lower ?? ARM_LOW;
   _a.copy(target).sub(arm.shoulder);
   let d = _a.length();
   if (d < 1e-4) { _a.set(0, 0, 1); d = 1e-4; } else _a.divideScalar(d);
-  d = clamp(d, 0.25, (ARM_UP + ARM_LOW) * 0.999);
-  const along = (ARM_UP * ARM_UP - ARM_LOW * ARM_LOW + d * d) / (2 * d);
-  const height = Math.sqrt(Math.max(0, ARM_UP * ARM_UP - along * along));
-  _b.copy(arm.pole).addScaledVector(_a, -arm.pole.dot(_a));
+  d = clamp(d, holdingPick ? 0.16 : 0.25, (upper + lower) * 0.999);
+  const along = (upper * upper - lower * lower + d * d) / (2 * d);
+  const height = Math.sqrt(Math.max(0, upper * upper - along * along));
+  _b.copy(pole).addScaledVector(_a, -pole.dot(_a));
   if (_b.lengthSq() < 1e-6) _b.set(0, -1, 0);
   _b.normalize();
   _c.copy(_a).multiplyScalar(along).addScaledVector(_b, height);
@@ -331,16 +336,19 @@ function animateCharacter(char, dt, o) {
   }
   if (!melee) rig.mount.position.multiplyScalar(HAND_REACH);
   // (the pickaxe only follows the look up and down a little: tilted much further, the hands would lose the handle)
-  rig.aimPivot.rotation.set(melee ? -clamp(o.pitch, -0.6, 0.6) * 0.3 : -o.pitch * (1 - sprint * 0.6), (rel - spineYaw) * (melee ? 0.35 : 1), 0);
+  const aimYaw = rel - spineYaw;
+  rig.aimPivot.rotation.set(
+    melee ? -clamp(o.pitch, -0.6, 0.6) * 0.3 : -o.pitch * (1 - sprint * 0.6),
+    melee ? clamp(aimYaw * 0.35, -0.14, 0.14) : aimYaw, 0,
+  );
   rig.aimPivot.updateMatrix();
   rig.mount.updateMatrix();
 
   const grips = weaponGrips[(WEAPONS[o.weapon] || WEAPONS.SIDEARM).model] || weaponGrips.pistol;
   if (melee) {
     // The upper hand slides independently along the shaft as the swing progresses.
-    // right-handed, like Fortnite: the left hand at the end of the handle, the right one further up
-    gripTargetL.copy(pick.R).applyMatrix4(rig.aimPivot.matrix);
-    gripTargetR.copy(pick.R).addScaledVector(pick.U, pick.sep).applyMatrix4(rig.aimPivot.matrix);
+    gripTargetL.copy(pick.anchor).applyMatrix4(rig.aimPivot.matrix);
+    gripTargetR.copy(pick.anchor).addScaledVector(pick.shaft, pick.sep).applyMatrix4(rig.aimPivot.matrix);
   } else {
     placeGrip(rig, grips.r, gripTargetR);
     if (grips.l) placeGrip(rig, grips.l, gripTargetL);
@@ -372,8 +380,8 @@ function animateCharacter(char, dt, o) {
   else if (melee) { rig.handR = 'pick'; rig.handL = 'pick'; }
   else { rig.handR = 'grip'; rig.handL = grips.l ? (rlk > 0.3 ? 'relaxed' : 'fore') : 'relaxed'; }
   if (char.userData.skin) placeSkinHands(char, gripTargetR, gripTargetL);
-  solveArm(rig.arms[0], gripTargetR);
-  solveArm(rig.arms[1], gripTargetL);
+  solveArm(rig.arms[0], gripTargetR, rig.handR === 'pick' ? 0 : undefined);
+  solveArm(rig.arms[1], gripTargetL, rig.handL === 'pick' ? 1 : undefined);
   if (char.userData.skin) driveSkin(char, dt);
 }
 

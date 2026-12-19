@@ -130,7 +130,21 @@ function preparePlayerModel(scene, animations = []) {
   }
   // forearm: rig orientation → bone orientation (align · rest), per side
   const forearmAlign = ['LowerArmR', 'LowerArmL'].map((n) => { const m = meta.find((x) => x.name === n); return m.align.clone().multiply(m.restQ); });
-  return { scene, meta, order, boneNames: bones.map((b) => b.name), aboveQuat, abovePos, align: forearmAlign, gripCenter };
+  // Measure the actual bind pose once. The baked fallback has slightly
+  // different proportions, which matters when both fists share one shaft.
+  const rest = name => meta.find(m => m.name === name).restP;
+  const hip = rest('Body').clone().multiplyScalar(MODEL_SCALE);
+  const abdomen = rest('Abdomen').clone().sub(rest('Body')).multiplyScalar(MODEL_SCALE);
+  const spineAlign = meta.find(m => m.role === 'spine').align;
+  const arms = ['R', 'L'].map(side => {
+    const shoulder = rest('UpperArm' + side), elbow = rest('LowerArm' + side);
+    return {
+      shoulder: shoulder.clone().sub(rest('Abdomen')).applyQuaternion(spineAlign).multiplyScalar(MODEL_SCALE),
+      upper: shoulder.distanceTo(elbow) * MODEL_SCALE,
+      lower: elbow.distanceTo(rest('Wrist' + side)) * MODEL_SCALE,
+    };
+  });
+  return { scene, meta, order, aboveQuat, abovePos, boneNames: bones.map(b => b.name), align: forearmAlign, gripCenter, hip, abdomen, arms };
 }
 
 function variantMaterial(material, variant) {
@@ -202,7 +216,7 @@ function handQuat(out, finger, palm) {
   return out.setFromRotationMatrix(skBasis);
 }
 /** Where each hand's fingers point and its palm faces, for what it is doing. side 0 = right hand, 1 = left. */
-function handTarget(rig, side, forearm, out) {
+function handTarget(rig, side, forearm, out, grip) {
   const mode = side ? rig.handL : rig.handR;
   const s = side ? 1 : -1; // the left hand is on the character's +x side
   if (mode === 'glide') {
@@ -220,10 +234,17 @@ function handTarget(rig, side, forearm, out) {
     skPalm.crossVectors(skUp, skB);
     return handQuat(out, skB, skPalm);
   }
-  if (mode === 'pick') {
-    // a fist round the pickaxe handle (both hands alike): knuckles the way the pick points, thumb up the handle
-    skB.copy(skFwd).addScaledVector(skUp, -skFwd.dot(skUp));
-    if (skB.lengthSq() < 1e-4) skB.set(0, 0, 1);
+  // On the first frame after the model loads the IK goals may not exist yet.
+  if (mode === 'pick' && grip) {
+    // Roll each fist around the shaft independently of the blade. Use the
+    // direction from a bent elbow to the grip as the wrist's neutral angle.
+    skB.copy(grip).sub(rig.arms[side].shoulder);
+    skB.x -= s * 0.24;
+    skB.y += side ? 0.19 : 0.25;
+    skB.z += 0.08;
+    skB.applyQuaternion(skQ.spine);
+    skB.addScaledVector(skUp, -0.84 * skB.dot(skUp));
+    if (skB.lengthSq() < 1e-6) skB.copy(skFwd);
     skB.normalize();
     skPalm.crossVectors(skUp, skB).multiplyScalar(-s);
     return handQuat(out, skB, skPalm);
@@ -255,7 +276,7 @@ function skinFrames(rig) {
   skUp.set(0, 1, 0).applyQuaternion(skMount);
   skSide.copy(AXIS_X).applyQuaternion(skMount);
 }
-const skSpineInv = new THREE.Quaternion(), skOffset = new THREE.Vector3();
+const skSpineInv = new THREE.Quaternion(), skOffset = new THREE.Vector3(), spineOffset = new THREE.Vector3();
 /**
  * Before the arm IK: decide each holding hand's orientation, then move the IK target from the grip to where the wrist
  * must be so that the middle of the palm — not the wrist — closes round the grip.
@@ -265,11 +286,24 @@ function placeSkinHands(char, targetR, targetL) {
   skinFrames(rig);
   rig.handGoal ||= [new THREE.Quaternion(), new THREE.Quaternion()];
   skSpineInv.copy(skQ.spine).invert();
+  if (rig.handR === 'pick') {
+    // Locate the model's shoulder frame relative to the weapon's spine pivot.
+    spineOffset.copy(playerModel.abdomen).sub(rig.spine.position).applyQuaternion(rig.hips.quaternion)
+      .add(playerModel.hip).add(char.userData.skin.model.position);
+    spineOffset.x -= rig.hips.position.x;
+    spineOffset.y -= HIP_REST;
+    spineOffset.applyQuaternion(skSpineInv);
+  }
   for (let side = 0; side < 2; side++) {
-    if ((side ? rig.handL : rig.handR) === 'relaxed') continue;
-    handTarget(rig, side, null, rig.handGoal[side]);
+    const mode = side ? rig.handL : rig.handR;
+    if (mode === 'relaxed') continue;
+    const target = side ? targetL : targetR;
+    handTarget(rig, side, null, rig.handGoal[side], target);
     skOffset.copy(playerModel.gripCenter[side]).multiplyScalar(MODEL_SCALE).applyQuaternion(rig.handGoal[side]).applyQuaternion(skSpineInv);
-    (side ? targetL : targetR).sub(skOffset);
+    target.sub(skOffset);
+    if (mode === 'pick') {
+      target.sub(spineOffset).sub(playerModel.arms[side].shoulder).add(rig.arms[side].shoulder);
+    }
   }
 }
 
@@ -292,14 +326,16 @@ function driveSkin(char, dt = 1 / 60) {
   const skin = char.userData.skin;
   const blend = 1 - Math.exp(-22 * dt);
   for (let side = 0; side < 2; side++) {
-    if ((side ? rig.handL : rig.handR) !== 'relaxed' && rig.handGoal) skWrist[side].copy(rig.handGoal[side]);
+    const mode = side ? rig.handL : rig.handR;
+    if (mode !== 'relaxed' && rig.handGoal) skWrist[side].copy(rig.handGoal[side]);
     else {
       // a free hand follows its forearm (same direction as the model's forearm will get)
       skTmpQ.copy(skQ[`lower${side}`]).multiply(playerModel.align[side]);
       handTarget(rig, side, skTmpQ, skWrist[side]);
     }
     if (!skin.hand) skin.hand = [skWrist[0].clone(), skWrist[1].clone()];
-    skin.hand[side].slerp(skWrist[side], skin.handInit ? blend : 1);
+    // The IK offset already uses this frame's pick rotation. Blending it again opens the grip.
+    skin.hand[side].slerp(skWrist[side], skin.handInit && mode !== 'pick' ? blend : 1);
   }
   skin.handInit = true;
   for (const i of order) {
@@ -335,7 +371,8 @@ function driveSkin(char, dt = 1 / 60) {
       q.copy(pq).multiply(m.localQ).multiply(skTwist);
       p.copy(m.localP).applyQuaternion(pq).add(pp);
     } else if (m.role === 'wrist0' || m.role === 'wrist1') {
-      q.copy(skin.hand[m.role === 'wrist0' ? 0 : 1]);
+      const side = m.role === 'wrist0' ? 0 : 1;
+      q.copy(skin.hand[side]);
       p.copy(m.localP).applyQuaternion(pq).add(pp);
     } else if (m.role) {
       q.copy(skQ[m.role]).multiply(m.align).multiply(m.restQ);
@@ -349,7 +386,9 @@ function driveSkin(char, dt = 1 / 60) {
         skB.addScaledVector(skAxis, -skB.dot(skAxis));
         if (skA.lengthSq() > 1e-6 && skB.lengthSq() > 1e-6) {
           const angle = Math.atan2(skAxis.dot(skX.crossVectors(skA, skB)), skA.dot(skB));
-          q.premultiply(skTwist.setFromAxisAngle(skAxis, angle * 0.5));
+          // Keep the forearm roll continuous when a chop crosses the ±π boundary.
+          const pick = (m.role === 'lower0' ? rig.handR : rig.handL) === 'pick';
+          q.premultiply(skTwist.setFromAxisAngle(skAxis, pick ? 0.65 * Math.sin(angle) : angle * 0.5));
         }
       }
       p.copy(m.localP).applyQuaternion(pq).add(pp);

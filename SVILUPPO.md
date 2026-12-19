@@ -41,9 +41,9 @@ Il progetto mantiene una scena e una partita attiva per scheda. I moduli condivi
 
 ## Piccone a due mani
 
-Il modello 3D originale resta in `art/models/`. Il gioco allunga il manico del modello incorporato al momento della creazione. Per regolare la lunghezza usa `PICK_STRETCH` in `src/config/pickaxe.js`. Per modificare la traiettoria o la distanza fra le mani usa le pose `PICK_SWINGS` in `src/character/pickaxe.js`. Come su Fortnite l'impugnatura è da destrorso: la mano sinistra tiene la base del manico e la destra scorre più in alto (`pick.R` è la presa della sinistra, `pick.sep` la distanza della destra). A riposo il piccone è basso, all'altezza della vita, con il manico quasi orizzontale davanti al corpo e la testa verso destra. Ogni personaggio conserva il lato del proprio ultimo colpo.
+Il modello 3D originale resta in `art/models/`. Per regolare la lunghezza del manico usa `PICK_STRETCH` in `src/config/pickaxe.js`. In `src/character/pickaxe.js`, `carry` definisce la posa a riposo e `swings` contiene le pose dei due colpi. La sinistra resta alla base del manico (`pick.anchor`). La destra scorre lungo `pick.shaft` alla distanza `pick.sep`. Ogni personaggio conserva il lato del proprio ultimo colpo.
 
-La logica dei danni resta separata in `src/combat/weapons.js`. Le animazioni di giocatore, bot e avversari remoti usano la stessa funzione. L’integrazione mantiene il formato dei messaggi di rete. La cache offline passa a `skyfall-v50` perché entrambe le versioni di partenza utilizzavano la 49.
+La traiettoria dura mezzo secondo e raggiunge il bersaglio al 30% del movimento. In `src/character/skin.js` la posizione delle spalle e le lunghezze delle braccia derivano dal modello caricato. Il calcolo dei polsi usa la rotazione corrente del piccone per mantenere la presa durante il colpo. La logica dei danni resta separata in `src/combat/weapons.js`. Giocatore, bot e avversari remoti usano la stessa animazione.
 
 Per lavori paralleli, condividi la stessa copia aggiornata con chi sviluppa il gioco. Usa un ramo Git per ciascuna modifica. Prima di unire i rami, confronta i file cambiati e ripeti i test sul risultato combinato. Un vecchio `src/main.js` monolitico sostituirebbe l’avvio modulare.
 
@@ -61,14 +61,14 @@ npm run build
 npm run preview
 ```
 
-I dieci test automatici verificano configurazione, bottino, tempesta, località, ricerca spaziale e impugnatura del piccone. Il flusso GitHub Pages li esegue prima della build. Per il test aggiuntivo in Chromium, installa il browser di Playwright una volta oppure indica l’eseguibile esistente con la variabile d’ambiente `CHROME_PATH`.
+I test automatici verificano configurazione, bottino, tempesta, località, ricerca spaziale e impugnatura del piccone. Il flusso GitHub Pages li esegue prima della build. Per il test aggiuntivo in Chromium, installa il browser di Playwright una volta oppure indica l’eseguibile esistente con la variabile d’ambiente `CHROME_PATH`.
 
 ```sh
 npx playwright-core install chromium
 npm run test:browser
 ```
 
-Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, i colpi alternati, il passaggio al fucile e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
+Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, la presa delle dita lungo due colpi alternati, il passaggio al fucile e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
 
 ## Ottimizzazioni e limiti misurati
 

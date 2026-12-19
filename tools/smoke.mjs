@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 import { MATCH_PLAYERS } from '../src/config/modes.js';
+import { PICK_GRIP_Y } from '../src/config/pickaxe.js';
 import { BUILD_COST } from '../src/config/building.js';
 
 // Exercise the production build on an isolated local server, with no external peers.
@@ -15,6 +16,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 800, height: 480 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(120000);
   const errors = [];
+  page.on('console', message => {
+    if (/Player model (could not be loaded|unusable)/.test(message.text())) errors.push(new Error(message.text()));
+  });
   page.on('pageerror', (err) => { errors.push(err.message); console.error(err); });
   await page.addInitScript(() => localStorage.setItem('skyfall-settings', JSON.stringify({ graphics: 'fast' })));
   await page.goto(server.resolvedUrls.local[0] + '?debug&offline');
@@ -22,7 +26,7 @@ try {
   // Check the production GLB, both hands, a full pair of swings and switching away.
   await page.evaluate(() => window.__game.animPreview({ speed: 0, frames: 0 }));
   await page.waitForFunction(() => !!window.__game._previewChar.userData.skin);
-  const poses = await page.evaluate(() => {
+  const poses = await page.evaluate((base) => {
     const g = window.__game, ch = g._previewChar;
     const { rig, anim, skin } = ch.userData;
     const sample = (swing, pitch, weapon = 'PICKAXE') => {
@@ -31,14 +35,42 @@ try {
       if (!skin.bones.every(b => b.matrixWorld.elements.every(Number.isFinite))) throw Error('Invalid pose');
       return [rig.handR, rig.handL, anim.swingSide];
     };
-    const right = sample(0.18, 1.15);
-    sample(0.9, 0);
-    const left = sample(0.18, -1.3);
+    // Measure the actual curled fingers on the GLB, independently of the IK targets.
+    const bones = new Map(skin.bones.map(b => [b.name, b]));
+    function palm(side) {
+      const wrist = bones.get('Wrist' + side);
+      const origin = wrist.getWorldPosition(ch.position.clone());
+      const center = origin.clone().setScalar(0);
+      let count = 0;
+      for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) {
+        for (let i = 2; i <= 4; i++) {
+          const bone = bones.get(finger + i + side);
+          if (!bone) break;
+          const point = bone.getWorldPosition(origin.clone());
+          center.add(point);
+          count++;
+          if (i === 2) { center.add(point.lerp(origin, 0.3)); count++; }
+        }
+      }
+      if (!count) throw Error('Missing finger joints');
+      return rig.mount.worldToLocal(center.divideScalar(count));
+    }
+    const swings = [];
+    for (const pitch of [1.15, -1.3]) {
+      for (let frame = 0; frame <= 30; frame++) {
+        const pose = sample(frame / 30, pitch);
+        if (!frame) swings.push(pose);
+        const left = palm('L'), right = palm('R');
+        const offset = Math.max(Math.hypot(left.x, left.y - base, left.z), Math.hypot(right.x, right.z));
+        if (!(offset < 0.005 && right.y > left.y + 0.2)) throw Error('Lost pickaxe grip at frame ' + frame);
+      }
+    }
+    const [right, left] = swings;
     const rifle = sample(-1, 0, 'RANGER AR');
     ch.visible = false;
     ch.userData.blob.visible = false;
     return { right, left, rifle };
-  });
+  }, PICK_GRIP_Y);
   assert.deepEqual(poses.right, ['pick', 'pick', 1]);
   assert.deepEqual(poses.left, ['pick', 'pick', -1]);
   assert.deepEqual(poses.rifle.slice(0, 2), ['grip', 'fore']);
