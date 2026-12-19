@@ -1,3 +1,4 @@
+import { itemStats, slotStats } from '../config/arsenal.js';
 import { findChest } from '../world/chestSearch.js';
 import { terrainY } from '../world/terrain.js';
 import { stairsBroken } from '../building/destruction.js';
@@ -17,10 +18,15 @@ import { rollChest } from '../config/loot.js';
 import { isOnlineHost } from '../network/session.js';
 import { broadcast } from '../network/transport.js';
 
-function setBotWeapon(bot, name) {
+function setBotWeapon(bot, name, rarity) {
   bot.weapon = name;
   bot.held = name;
-  bot.stats = botWeaponStats[name];
+  const info = itemStats(name, rarity), base = botWeaponStats[name];
+  bot.rarity = info.rarity;
+  bot.stats = info.ammo ? {
+    ...base, damage: base.damage * info.damage / WEAPONS[name].damage,
+    reload: base.reload * info.reload / WEAPONS[name].reload,
+  } : base;
   bot.magLeft = bot.stats.mag;
   bot.reloadUntil = 0;
   bot.burstLeft = 0;
@@ -88,10 +94,11 @@ function botOpenChest(bot, chest) {
       if (item.count > keep) dropItem({ name: item.name, count: item.count - keep }, chest.position, rand(1.6, 2.4), true);
     } else {
       const st = botWeaponStats[item.name];
-      if (st.tier > bot.stats.tier || (st.tier === bot.stats.tier && item.name !== bot.weapon && Math.random() < 0.3)) {
+      const better = slotStats(item).rank > itemStats(bot.weapon, bot.rarity).rank;
+      if (st.tier > bot.stats.tier || (st.tier === bot.stats.tier && better)) {
         // upgrade: the old gun is left on the floor
-        if (bot.weapon !== 'PICKAXE') dropItem({ name: bot.weapon, ammo: WEAPONS[bot.weapon].mag }, chest.position, rand(1.6, 2.4), true);
-        setBotWeapon(bot, item.name);
+        if (bot.weapon !== 'PICKAXE') dropItem({ name: bot.weapon, rarity: bot.rarity, ammo: WEAPONS[bot.weapon].mag }, chest.position, rand(1.6, 2.4), true);
+        setBotWeapon(bot, item.name, item.rarity);
       } else dropItem(item, chest.position, rand(1.6, 2.4), true); // not wanted: stays on the floor for someone else
     }
   }
@@ -107,7 +114,7 @@ function dropBotLoot(bot) {
   if (match.state === 'menu') return;
   if (bot.weapon && bot.weapon !== 'PICKAXE') {
     const info = WEAPONS[bot.weapon];
-    dropItem({ name: bot.weapon, ammo: info.mag }, bot.pos, 1.0);
+    dropItem({ name: bot.weapon, rarity: bot.rarity, ammo: info.mag }, bot.pos, 1.0);
     dropItem({ ammoType: info.ammo, amount: AMMO_AMOUNT[info.ammo] }, bot.pos, 1.3);
   }
   for (const name of CONSUMABLES) if (bot.heals[name] > 0) dropItem({ name, count: bot.heals[name] }, bot.pos, 1.5);

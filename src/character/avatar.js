@@ -133,9 +133,9 @@ function placeBlob(char, x, z, feetY) {
   blob.scale.setScalar(1 + Math.min(height, 40) * 0.02);
 }
 
-function fireFx(char) {
+function fireFx(char, strength = 1) {
   const a = char.userData.anim;
-  a.recoil = 1;
+  a.recoil = strength;
   a.flash = 0.06;
 }
 

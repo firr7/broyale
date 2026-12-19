@@ -1,3 +1,4 @@
+import { facade, skyline, ridgeHeight } from './architecture.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene } from '../engine/scene.js';
@@ -37,7 +38,7 @@ const wallMat = (hex) => {
 const _m4 = new THREE.Matrix4();
 const _eu = new THREE.Euler();
 
-function makeBuilding(x, z, angle, { w, d, h = 7, wallHex, roofHex }) {
+function makeBuilding(x, z, angle, { place, w, d, h = 7, wallHex, roofHex }) {
   const floorY = terrainY(x, z) + 0.25;
   const frame = new THREE.Object3D();
   frame.position.set(x, floorY, z);
@@ -135,6 +136,7 @@ function makeBuilding(x, z, angle, { w, d, h = 7, wallHex, roofHex }) {
   outerWalls.push(inPiece(newPiece('WALL'), () => {
     wall('x', d / 2, w + WALL_T, [{ c: 0, w: DOOR_W, b: 0, t: DOOR_H }, ...frontWindows]);
     frontWindows.forEach((o) => windowDeco('x', d / 2, o, 1));
+    facade(place, box, wallMat, w, d, 0, h, frontWindows);
     // door frame + open door leaf resting against the inside wall
     box(trim, 0.32, DOOR_H + 0.3, WALL_T + 0.24, -DOOR_W / 2 - 0.16, (DOOR_H + 0.3) / 2, d / 2);
     box(trim, 0.32, DOOR_H + 0.3, WALL_T + 0.24, DOOR_W / 2 + 0.16, (DOOR_H + 0.3) / 2, d / 2);
@@ -164,7 +166,7 @@ function makeBuilding(x, z, angle, { w, d, h = 7, wallHex, roofHex }) {
   generation.pieceNow = roofPiece;
   box(mats.ceiling, w + WALL_T, 0.35, d + WALL_T, 0, h + 0.175, 0);
   for (let i = -2; i <= 2; i++) box(trim, w - 0.4, 0.4, 0.4, 0, h - 0.2, i * d / 5.5, { collide: false });
-  const rise = d * 0.3, run = d / 2 + ROOF_OV, slope = Math.atan2(rise, d / 2);
+  const rise = ridgeHeight(place?.theme, d), run = d / 2 + ROOF_OV, slope = Math.atan2(rise, d / 2);
   const slabLen = run / Math.cos(slope), roofBase = h + 0.35;
   for (const side of [-1, 1]) {
     box(roofM, w + ROOF_OV * 2, 0.42, slabLen, 0, roofBase + rise - (run / 2) * Math.tan(slope) + 0.2, side * run / 2, { rot: [side * slope, 0, 0] });
@@ -257,7 +259,7 @@ function makeBuilding(x, z, angle, { w, d, h = 7, wallHex, roofHex }) {
 
   const lamp = frame.localToWorld(new THREE.Vector3(livingCx, h - 1.75, 0.6));
   const house = {
-    group: frame, width: w, depth: d, w, d, h, x, z, roofHex, floorY, cos, sin, angle, rise, run, partitionX, roofPiece,
+    district: place?.name, group: frame, width: w, depth: d, w, d, h, x, z, roofHex, floorY, cos, sin, angle, rise, run, partitionX, roofPiece,
     reach2: (Math.hypot(w, d) / 2 + ROOF_OV + 4) ** 2, porchHalf: (DOOR_W + 3.4) / 2, lamp,
     chestSpot: frame.localToWorld(new THREE.Vector3(w / 2 - WALL_T / 2 - 1.8, 0, big ? d / 2 - 4.9 : 0.6)),
     support: { walls: outerWalls },
@@ -277,7 +279,7 @@ const STOREY = 6, STAIR_RUN = 9, STAIR_BAND = 3.1, STAIR_STEPS = 15, BULKHEAD_H 
  * back and forth along the back wall in two lanes, one flight per storey (and up to the roof when it's flat),
  * every floor has windows, a lamp and a bit of furniture.
  */
-function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roofHex, style = 'house' }) {
+function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHex, roofHex, style = 'house' }) {
   w = Math.max(w, 14);
   d = Math.max(d, 12);
   const F = floors, H = F * STOREY;
@@ -395,6 +397,7 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
     wallPieces.push(four);
     four.push(inPiece(newPiece('WALL'), () => {
       wall('x', d / 2, w + WALL_T, front, y0, STOREY);
+      facade(place, box, wallMat, w, d, y0, STOREY, front);
       front.forEach((o) => { if (o.b > y0 + 0.01) windowDeco('x', d / 2, o, 1); });
       if (s > 0) box(trim, w + 0.9, 0.4, 0.25, 0, y0, d / 2 + WALL_T / 2 + 0.1, { collide: false });
       if (s === 0) {
@@ -516,6 +519,7 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
   let rise2 = 0, run2 = 0;
   generation.pieceNow = roofPiece;
   if (access) {
+    skyline(place, box, wallMat, w, d, H, F);
     // parapet (low enough to step over) and a few rooftop things
     const py = H + 0.5;
     box(walls, w + WALL_T + 0.6, 1.0, 0.35, 0, py, d / 2 + WALL_T / 2 + 0.12, { collide: false });
@@ -532,7 +536,7 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
     }
   } else {
     // gable roof, like the houses'
-    rise2 = d * 0.3;
+    rise2 = ridgeHeight(place?.theme, d);
     run2 = d / 2 + ROOF_OV;
     const slope = Math.atan2(rise2, d / 2), slabLen = run2 / Math.cos(slope), roofBase = H + 0.35;
     for (const side of [-1, 1]) box(roofM, w + ROOF_OV * 2, 0.42, slabLen, 0, roofBase + rise2 - (run2 / 2) * Math.tan(slope) + 0.2, side * run2 / 2, { rot: [side * slope, 0, 0] });
@@ -625,7 +629,7 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
     extraChests.push({ x: p.x, z: p.z, y: floorY + H, ry: angle });
   }
   const house = {
-    group: frame, width: w, depth: d, w, d, h: H, x, z, roofHex, floorY, cos, sin, angle, rise: rise2, run: run2, partitionX: null,
+    district: place?.name, group: frame, width: w, depth: d, w, d, h: H, x, z, roofHex, floorY, cos, sin, angle, rise: rise2, run: run2, partitionX: null,
     reach2: (Math.hypot(w, d) / 2 + ROOF_OV + 4) ** 2, porchHalf: (DOOR_W + 3.4) / 2,
     lamp: frame.localToWorld(new THREE.Vector3(0, STOREY - 1.5, roomZ)),
     chestSpot: frame.localToWorld(new THREE.Vector3(chestX, 0, roomZ)),

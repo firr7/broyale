@@ -132,9 +132,9 @@ function playShot(volume = 0.3, heavy = false) {
   src.start(t);
   src.stop(t + 0.3);
 }
-function playTone(freq, duration = 0.08, volume = 0.12, type = 'square') {
+function playTone(freq, duration = 0.08, volume = 0.12, type = 'square', delay = 0) {
   if (!audioCtx) return;
-  const t = audioCtx.currentTime;
+  const t = audioCtx.currentTime + delay;
   const osc = audioCtx.createOscillator();
   osc.type = type;
   osc.frequency.setValueAtTime(freq, t);

@@ -1,3 +1,4 @@
+import { slotStats } from '../config/arsenal.js';
 import { findChest } from '../world/chestSearch.js';
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
@@ -6,7 +7,7 @@ import { groundAt } from '../world/ground.js';
 import { houses, STOREY } from '../world/buildings.js';
 import { chestGrid, updateChestInstances } from '../world/chests.js';
 import { TAU, rand } from '../core/math.js';
-import { AMMO_AMOUNT, RARITY_COLORS, WEAPONS, AMMO_NAMES } from '../config/items.js';
+import { AMMO_AMOUNT, RARITY_COLORS, AMMO_NAMES } from '../config/items.js';
 import { gunMatteMaterial, getWeaponModel } from '../graphics/weapons.js';
 import { bakeParts } from '../character/body.js';
 import { skipWhenHidden } from '../graphics/visibility.js';
@@ -49,8 +50,8 @@ function ammoModel(type) {
  */
 function dropItem(item, at, spread = 1.4, fling = false, toward = null) {
   if (!item) return null;
-  const kind = item.ammoType ? 'ammo' : WEAPONS[item.name].consumable ? 'item' : 'weapon';
-  const info = kind === 'ammo' ? null : WEAPONS[item.name];
+  const info = item.ammoType ? null : slotStats(item);
+  const kind = item.ammoType ? 'ammo' : info.consumable ? 'item' : 'weapon';
   let angle = Math.random() * TAU;
   if (toward) angle = Math.atan2(toward.z - at.z, toward.x - at.x) + rand(-0.9, 0.9);
   const tx = at.x + Math.cos(angle) * spread, tz = at.z + Math.sin(angle) * spread;
@@ -173,7 +174,8 @@ function spawnFloorLoot() {
     const at = { x: local.x, y: house.floorY + level * STOREY + 0.5, z: local.z };
     const item = Math.random() < 0.6 ? rollWeapon(true) : rollConsumable();
     dropItem(item, at, 0);
-    if (!WEAPONS[item.name].consumable) dropItem({ ammoType: WEAPONS[item.name].ammo, amount: AMMO_AMOUNT[WEAPONS[item.name].ammo] }, at, 1.2);
+    const { ammo } = slotStats(item);
+    if (ammo) dropItem({ ammoType: ammo, amount: AMMO_AMOUNT[ammo] }, at, 1.2);
   }
 }
 
@@ -188,7 +190,7 @@ function openChest(chest) {
   // like Fortnite: the loot pops out onto the floor in front of you; pick it up with E (ammo by walking over it)
   for (const item of rollChest()) {
     dropItem(item, chest.position, rand(1.7, 2.5), true, player.pos);
-    const info = WEAPONS[item.name];
+    const info = slotStats(item);
     if (!info.consumable) dropItem({ ammoType: info.ammo, amount: AMMO_AMOUNT[info.ammo] }, chest.position, rand(1.4, 2.1), true, player.pos);
   }
   const extra = ['light', 'medium', 'shells'][Math.floor(Math.random() * 3)];

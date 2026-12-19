@@ -1,3 +1,4 @@
+import { slotStats } from '../config/arsenal.js';
 import * as THREE from 'three';
 import { keys, input } from '../input/state.js';
 import { clampToIsland } from '../world/terrain.js';
@@ -168,7 +169,7 @@ function updatePlayer(dt) {
   }
   if (player.reloading && match.time >= player.reloadEnd) finishReload();
   updateUse();
-  if (input.fireHeld && !edit.b && (player.build || WEAPONS[player.weapon].auto)) tryShoot(true);
+  if (input.fireHeld && !edit.b && (player.build || player.stats.auto)) tryShoot(true);
   playerMesh.position.copy(player.pos);
   animateCharacter(playerMesh, dt, {
     facing, pitch: player.pitch, aim: player.aiming, sprint, firing: match.time - player.lastShot < 0.35, airborne: !player.grounded,
@@ -183,10 +184,13 @@ function updatePlayer(dt) {
   ui['interact-prompt'].classList.toggle('hidden', !chest && !drop);
   if (drop && (!chest || Math.hypot(player.pos.x - drop.x, player.pos.z - drop.z) < Math.hypot(player.pos.x - chest.position.x, player.pos.z - chest.position.z))) {
     const item = drop.item, full = !player.slots.includes(null) && !(WEAPONS[item.name].consumable && player.slots.some((slot) => slot && slot.name === item.name && slot.count < WEAPONS[item.name].stack));
-    setText(ui['interact-prompt'], `E  ${full && player.active >= 0 ? 'SWAP FOR' : 'PICK UP'} ${item.name}${item.count > 1 ? ` ×${item.count}` : ''}`);
+    const stats = slotStats(item);
+    const owned = stats.ammo && player.slots.find(s => s?.name === item.name);
+    const verb = owned ? (stats.rank > slotStats(owned).rank ? 'UPGRADE' : 'TAKE AMMO') : full && player.active >= 0 ? 'SWAP FOR' : 'PICK UP';
+    setText(ui['interact-prompt'], `E  ${verb} ${stats.ammo ? stats.rarity.toUpperCase() + ' ' : ''}${item.name}${item.count > 1 ? ` ×${item.count}` : ''}`);
   } else if (chest) setText(ui['interact-prompt'], 'E  OPEN SUPPLY CHEST');
-  const weaponInfo = WEAPONS[player.weapon];
-  setStyle(ui['reload-bar'], 'width', player.reloading && weaponInfo.reload ? `${(clamp((match.time - player.reloadStart) / weaponInfo.reload, 0, 1) * 100).toFixed(1)}%` : '0%');
+  const weaponInfo = player.stats;
+  setStyle(ui['reload-bar'], 'width', player.reloading && weaponInfo.reload ? `${(clamp((match.time - player.reloadStart) / (player.reloadEnd - player.reloadStart), 0, 1) * 100).toFixed(1)}%` : '0%');
 }
 
 export { toggleCrouch, jump, deployGlider, updatePlayer };

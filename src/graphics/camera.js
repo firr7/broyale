@@ -1,3 +1,4 @@
+import { settleAim } from '../combat/feedback.js';
 import * as THREE from 'three';
 import { scene, camera, settings } from '../engine/scene.js';
 import { coastRadius, locations, terrainY } from '../world/terrain.js';
@@ -53,6 +54,7 @@ function updateLobby(dt) {
 }
  // (debug: a fixed camera for screenshots)
 function updateCamera(dt) {
+  settleAim(player.recoil, dt);
   if (cameraSettings.debugCam) {
     camera.position.set(cameraSettings.debugCam[0], cameraSettings.debugCam[1], cameraSettings.debugCam[2]);
     camera.lookAt(cameraSettings.debugCam[3], cameraSettings.debugCam[4], cameraSettings.debugCam[5]);
@@ -87,9 +89,10 @@ function updateCamera(dt) {
     const aim = match.state === 'ground' ? playerMesh.userData.anim.aim : 0;
     const gliding = match.state === 'gliding';
     const posPitch = gliding ? -0.12 + Math.max(0, player.pitch) * 0.5 : player.pitch;
-    const lookPitch = gliding ? player.pitch * 0.8 : player.pitch;
+    const lookPitch = gliding ? player.pitch * 0.8 : Math.min(1.48, player.pitch + player.recoil.up);
+    const lookYaw = player.yaw + (gliding ? 0 : player.recoil.side);
     tmpA.set(-Math.sin(player.yaw) * Math.cos(posPitch), Math.sin(posPitch), -Math.cos(player.yaw) * Math.cos(posPitch));
-    tmpB.set(-Math.sin(player.yaw) * Math.cos(lookPitch), Math.sin(lookPitch), -Math.cos(player.yaw) * Math.cos(lookPitch));
+    tmpB.set(-Math.sin(lookYaw) * Math.cos(lookPitch), Math.sin(lookPitch), -Math.cos(lookYaw) * Math.cos(lookPitch));
     const distance = gliding ? cameraSettings.cameraDistance + (player.skydive ? 1.5 : 5) : (insideHouse ? 4.8 : cameraSettings.cameraDistance) - aim * 1.1;
     const shoulder = lerp(insideHouse ? 1.6 : shoulderOffset, insideHouse ? 1.35 : 1.75, aim);
     desiredCamera.copy(player.pos).addScaledVector(tmpA, -distance);

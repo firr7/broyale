@@ -92,7 +92,7 @@ try {
     const g = window.__game;
     g.chestAt(0);
     g.use();
-    g.weapon('RANGER AR');
+    const tiers = ['common', 'legendary', 'rare'].map(rarity => g.weapon('RANGER AR', rarity));
     g.item('BANDAGES', 3);
     const check = (v, message) => { if (!v) throw new Error(message); };
     const tree = g.nearestPiece('TREE');
@@ -107,7 +107,7 @@ try {
     const wall = g.buildList()[0];
     if (wall) g.editBuild(wall.id, 16);
     const details = {
-      opened: g.chestOpened(0), slots: g.slotsNames(), broken: g.pieceInfo(tree.id).broken,
+      tiers, opened: g.chestOpened(0), slots: g.slotsNames(), broken: g.pieceInfo(tree.id).broken,
       remaining: g.mats(), mask: g.buildList()[0]?.mask,
     };
     check(!g.editBuild(wall.id, 1) && g.buildList()[0].mask === 16, 'Invalid wall edit must preserve window');
@@ -137,6 +137,7 @@ try {
   }, { cost: BUILD_COST, G: BUILD_G, H: BUILD_H });
   console.log('Gameplay', play);
   assert.ok(play.opened && play.broken);
+  assert.deepEqual(play.tiers, ['common', 'legendary', 'legendary']);
   assert.deepEqual(play.slots.slice(0, 2), ['RANGER AR', 'BANDAGES']);
   assert.equal(play.remaining, BUILD_COST);
   assert.equal(play.mask, 16);

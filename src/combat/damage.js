@@ -1,3 +1,4 @@
+import { indicateHit, shieldBreak } from '../ui/damage.js';
 import { setCharacterVisible } from '../character/avatar.js';
 import { playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
@@ -20,16 +21,19 @@ const FALL_SAFE = 13, FALL_RATE = 5;
 function fallDamage(drop) {
   return drop > FALL_SAFE ? Math.round((drop - FALL_SAFE) * FALL_RATE) : 0;
 }
-function damagePlayer(amount, source = 'bot', by = '', byName = '') {
+function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null) {
   if (!player.alive || player.god) return;
   if (source === 'player' && match.mode !== 'versus') return;
   // the storm and falls ignore shields and go straight for health (like Fortnite)
   const shieldDamage = source === 'the storm' || source === 'fall' ? 0 : Math.min(player.shield, amount);
+  const attacker = from || (by && net.remote.get(by)?.pos);
+  if (attacker) indicateHit(player.pos, attacker, shieldDamage > 0);
   player.shield -= shieldDamage;
   player.health = Math.max(0, player.health - (amount - shieldDamage));
-  ui['damage-flash'].classList.remove('flash');
+  ui['damage-flash'].classList.remove('flash', 'shattered');
   void ui['damage-flash'].offsetWidth;
-  ui['damage-flash'].classList.add('flash');
+  if (shieldDamage > 0 && player.shield === 0) shieldBreak();
+  else ui['damage-flash'].classList.add('flash');
   playTone(140, 0.12, 0.14, 'sawtooth');
   syncHud();
   if (player.health <= 0) {

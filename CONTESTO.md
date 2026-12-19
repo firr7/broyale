@@ -17,13 +17,15 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 
 ## Ultimo passaggio di consegne
 
-19 dicembre 2026. Modifiche alle costruzioni nella [PR 6](https://github.com/firr7/broyale/pull/6), seguite dalla rifinitura degli archi. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
+19 dicembre 2026. Aggiornamento delle località e del combattimento dopo la [PR 7 sugli archi](https://github.com/firr7/broyale/pull/7). Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
 
 - **Struttura.** La [PR 1](https://github.com/firr7/broyale/pull/1) ha separato il gioco in moduli ES e introdotto configurazioni condivise, indici spaziali e test. La [PR 2](https://github.com/firr7/broyale/pull/2) distingue i pacchetti di GitHub Pages per tentativo di pubblicazione.
 - **Lancio.** Dopo l’uscita dal bus o dal furgone c’è la caduta libera. Spazio apre il deltaplano, che si apre anche automaticamente a 55 m dal terreno o da un tetto. La caduta libera è un flag durante `gliding`, anche per i bot.
 - **Piccone.** La [PR 3](https://github.com/firr7/broyale/pull/3) conserva il modello originale. A riposo il manico attraversa la vita e sale verso destra. La sinistra resta alla base, la destra parte vicino alla testa e scorre verso la sinistra durante i colpi alternati. Le misure delle braccia vengono dal modello 3D. Il colpo dura 0,5 s e l’impatto visivo è al 30% del movimento. Danni e cadenza sono gestiti separatamente.
 - **Costruzioni.** Il pavimento usa una griglia 2×2. Muri e rampe restano 3×3. Le forme valide sono in `src/building/patterns.js`. In `wallCuts.js` il primo segmento dell’arco è orizzontale per evitare una punta sul lato libero, anche nella versione specchiata. L’editor mostra il nome della forma e conserva una selezione non valida per correggerla. Le rampe terminano sul bordo della cella e, salendo, il pavimento davanti si aggancia al livello di arrivo. I tronchi bloccano il passaggio solo fino alla loro altezza.
-- **Verificato.** 17 test automatici, build e Chromium con bot nelle tre modalità. Controllati il raccordo tra due rampe, gli archi, i quattro quadranti e la riapertura di un foro. Con due client locali e trasporto simulato l’host ha accettato un arco, scartato una modifica arbitraria e sincronizzato il ripristino.
+- **Mondo.** Otto stili architettonici sulle due isole, luce più calda e colori più vivaci. In `src/world/architecture.js` le finiture sono solidali con i pezzi distruttibili. Il colmo del tetto usa la stessa misura per modello e collisioni.
+- **Combattimento.** In `src/config/arsenal.js` ogni arma da fuoco ha un rinculo e cinque rarità. Il livello raro conserva i valori originali. I doppioni migliori aggiornano lo slot esistente. `src/combat/feedback.js` e `src/ui/damage.js` gestiscono la separazione fra danni a scudo e vita, i colpi alla testa, la rottura dello scudo e la direzione dei colpi.
+- **Verificato.** 23 test automatici, build e Chromium con bot nelle tre modalità. Controllati il raccordo tra due rampe, gli archi, i quattro quadranti e la riapertura di un foro. Con due client locali e trasporto simulato l’host ha ricevuto danni e direzione del colpo da un altro giocatore, accettato un arco, scartato una modifica arbitraria e sincronizzato il ripristino.
 - **Da verificare.** Per provare WebRTC reale usa due dispositivi aggiornati, ingresso con codice, avvio, modifica di un pavimento condiviso in squadra, uscita e rientro.
 - **Prossima attività.** Nessuna funzionalità successiva concordata. Coni e materiali multipli sono assenti nella versione verificata.
 
@@ -56,7 +58,7 @@ Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per 
 
 - Per il codice esegui `npm test` e `npm run build`. Per modifiche visive o di gameplay usa anche `npm run test:browser` con Chromium disponibile. Per le animazioni controlla la vista da dietro e di fronte, sia da fermo sia in movimento.
 - Il [workflow](.github/workflows/main.yml) esegue test e build a ogni push su `main`, anche per la documentazione, e pubblica `dist/` su GitHub Pages. Il test Chromium è separato. Distingui sempre una PR aperta, una modifica unita a `main` e una pubblicazione riuscita.
-- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Alla revisione indicata erano `skyfall-v54` e `skyfall-net-18`.
+- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Alla revisione indicata erano `skyfall-v55` e `skyfall-net-19`.
 
 ## Lasciare il progetto alla prossima chat
 

@@ -80,7 +80,12 @@ function installDebugHooks() {
     },
     pitch: () => +player.pitch.toFixed(3),
     aim(on) { input.aimHeld = on; },
-    weapon(name) { const r = giveWeapon(name, 30); selectSlot(r.index, true); syncHud(); },
+    weapon(name, rarity) {
+      const r = giveWeapon(name, 30, null, rarity);
+      selectSlot(r.index, true);
+      syncHud();
+      return player.stats.rarity;
+    },
     setAim(v) { input.aimHeld = v; },
     perf: (reset) => {
       const out = { frames: perfStats.frames, logicMs: +(perfStats.logic / Math.max(1, perfStats.frames)).toFixed(2), renderMs: +(perfStats.render / Math.max(1, perfStats.frames)).toFixed(2), worstMs: +perfStats.worst.toFixed(1) };
