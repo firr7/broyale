@@ -1,0 +1,79 @@
+# Skyfall · Guida allo sviluppo
+
+## Avvio
+
+Usa Node.js 22.12 o successivo della serie 22, oppure Node 24. Apri un terminale nella cartella che contiene `package.json`.
+
+```sh
+npm ci
+npm run dev
+```
+
+Apri l’indirizzo locale stampato da Vite. Con `?offline` puoi provare le modalità con i bot senza contattare PeerJS. Con `?debug&offline` attivi anche gli strumenti di prova in `window.__game`. Il modulo di debug viene caricato in modo asincrono.
+
+## Dove intervenire
+
+Tutti i percorsi nella tabella partono da `src/`.
+
+| Modifica | Punto di partenza | Altri file utili |
+| --- | --- | --- |
+| Danni, cadenza, cure e munizioni | `config/items.js` | `combat/weapons.js`, `combat/items.js` |
+| Contenuto dei forzieri | `config/loot.js` | `gameplay/loot.js`, `world/chestSearch.js` |
+| Bot e compagni | `config/bots.js` | `ai/update.js`, `ai/targeting.js`, `ai/navigation.js`, `ai/squad.js` |
+| Località, edifici, paesaggio | `config/locations.js` | `world/layouts.js`, `world/buildings.js`, `world/landmarks.js`, `world/terrain.js` |
+| Materiali, costi e resistenza | `config/building.js` | `building/controls.js`, `building/structures.js`, `building/destruction.js` |
+| Tempesta e dimensione della lobby | `config/storm.js`, `config/modes.js` | `match/storm.js`, `match/lifecycle.js` |
+| Movimento e visuale | `gameplay/movement.js`, `graphics/camera.js` | `physics/movement.js`, `input/controls.js` |
+| Piccone a due mani | `config/pickaxe.js`, `character/pickaxe.js` | `graphics/weapons.js`, `character/avatar.js`, `character/skin.js` |
+| Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js` |
+| Inventario e interfaccia | `gameplay/inventory.js`, `ui/inventory.js` | `ui/hud.js`, `ui/map.js`, `style.css`, `../index.html` |
+| Partite online | `network/lobby.js`, `network/sync.js` | `network/session.js`, `network/protocol.js`, `network/results.js` |
+
+## Come si svolge una partita
+
+1. Il browser importa i moduli da `main.js`. Alcuni creano oggetti Three.js o registrano eventi all’importazione. `makeWorld()` genera le isole una volta. `loadPlayerModel()` avvia il caricamento del personaggio.
+2. `match/lifecycle.js` prepara ogni round. Mantieni qui il ripristino degli stati che devono sopravvivere solo per una partita. La scelta del menu è `match.lobbyMode`, la modalità effettiva è `match.mode`.
+3. `engine/loop.js` aggiorna giocatore, simulazione, rete, interfaccia e rendering. L’host calcola bot e tempesta. Gli ospiti ricevono gli aggiornamenti. I tempi della simulazione sono espressi in secondi.
+4. `match/result.js` gestisce il risultato. `match/menu.js` riporta alla lobby. Per verificare un ripristino, gioca due round consecutivi senza ricaricare la pagina.
+
+Il progetto mantiene una scena e una partita attiva per scheda. I moduli condividono stato tramite import espliciti. Per estendere il gioco, tieni le regole indipendenti da DOM e renderer quando possibile. Se due moduli richiedono funzioni l’uno dell’altro, estrai i dati comuni o passa il comportamento come parametro.
+
+## Piccone a due mani
+
+Il modello 3D originale resta in `art/models/`. Il gioco allunga il manico del modello incorporato al momento della creazione. Per regolare la lunghezza usa `PICK_STRETCH` in `src/config/pickaxe.js`. Per modificare la traiettoria o la distanza fra le mani usa le pose `PICK_SWINGS` in `src/character/pickaxe.js`. La mano destra rimane vicino alla base e la sinistra scorre lungo il manico. Ogni personaggio conserva il lato del proprio ultimo colpo.
+
+La logica dei danni resta separata in `src/combat/weapons.js`. Le animazioni di giocatore, bot e avversari remoti usano la stessa funzione. L’integrazione mantiene il formato dei messaggi di rete. La cache offline passa a `skyfall-v50` perché entrambe le versioni di partenza utilizzavano la 49.
+
+Per lavori paralleli, condividi la stessa copia aggiornata con chi sviluppa il gioco. Usa un ramo Git per ciascuna modifica. Prima di unire i rami, confronta i file cambiati e ripeti i test sul risultato combinato. Un vecchio `src/main.js` monolitico sostituirebbe l’avvio modulare.
+
+## Tre modifiche tipiche
+
+- **Cambiare il costo di un muro insieme agli altri pezzi.** Modifica `BUILD_COST` in `config/building.js`. Lo stesso valore alimenta anteprima, consumo, bot e convalida dell’host. Il test nel browser prende il costo dalla configurazione.
+- **Aggiungere un’arma.** Inseriscila in fondo a `WEAPONS` mantenendo stabili gli indici esistenti. Definisci le statistiche per i bot, aggiorna le probabilità in `config/loot.js` e verifica il modello, l’icona in `icons.js` e il suono in `engine/audio.js`. Le probabilità di ogni tabella devono sommare a 1.
+- **Aggiungere una località.** Parti da una voce di `config/locations.js` e assegna coordinate, isola, tema e disposizione. Verifica pendenze, collisioni, posizione dei forzieri e capacità delle mesh istanziate. La generazione usa semi fissi. Se cambiano gli identificativi della mappa o il formato dei messaggi, aggiorna `NET_VERSION` in `network/session.js` e prova due client della stessa versione.
+
+## Verifiche
+
+```sh
+npm test
+npm run build
+npm run preview
+```
+
+I dieci test automatici verificano configurazione, bottino, tempesta, località, ricerca spaziale e impugnatura del piccone. Il flusso GitHub Pages li esegue prima della build. Per il test aggiuntivo in Chromium, installa il browser di Playwright una volta oppure indica l’eseguibile esistente con la variabile d’ambiente `CHROME_PATH`.
+
+```sh
+npx playwright-core install chromium
+npm run test:browser
+```
+
+Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, i colpi alternati, il passaggio al fucile e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
+
+## Ottimizzazioni e limiti misurati
+
+- Durante l’integrazione, il confronto fra la versione monolitica con il piccone a due mani e quella modulare ha restituito gli stessi 1.580 vertici del modello. In 384 campioni, le matrici di attrezzo, braccia, busto, testa e articolazioni delle mani sono risultate uguali dopo arrotondamento a nove decimali. Il confronto ha incluso riposo, corsa, scatto, accovacciamento, salto e movimento laterale.
+
+- La griglia in `core/spatialGrid.js` conserva le aree di terreno in ordine di generazione e indicizza i forzieri in base alle coordinate. L’apertura viene controllata al momento della ricerca. I pareggi mantengono l’ordine originale.
+- Nel test sintetico con 380 forzieri e 2.000 ricerche, la griglia ha esaminato 28.829 candidati contro 760.000, con lo stesso risultato per ogni ricerca. Il dato riguarda le ricerche e non permette di stimare gli FPS.
+- Il confronto con la versione iniziale ha confermato 143 edifici, 4.526 elementi distruttibili e 3.000 campioni di altezza identici. Le prove locali della sincronizzazione con trasporto simulato hanno coperto l’ingresso e il muro condiviso. La connessione WebRTC diretta è scaduta nell’ambiente di prova.
+- Vite produce file separati per Three.js, codice di gioco, PeerJS e debug. Il pacchetto Three.js supera la soglia di avviso di 500 kB. La separazione consente di riusare il file nella cache HTTP quando il suo contenuto resta invariato. Il primo caricamento richiede comunque il motore 3D.

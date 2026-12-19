@@ -1,5 +1,7 @@
 # Skyfall — Verdant Reach
 
+**Per sviluppare il gioco** — [Guida in italiano ai moduli, ai test e alle modifiche](SVILUPPO.md)
+
 A stylized, third-person 3D battle-royale prototype built as an installable Progressive Web App. The island, trees, cabins, supply chests, gliders, and battle bus are generated in Three.js; no external game assets are required.
 
 ## Play
@@ -7,7 +9,7 @@ A stylized, third-person 3D battle-royale prototype built as an installable Prog
 Install dependencies and run the local development server:
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -17,7 +19,7 @@ The GitHub Actions workflow in `.github/workflows/main.yml` builds and deploys t
 
 ## In the match
 
-- Choose **Solo** to play alone against 29 bots (30 players per match), or **Squad** to open the squad lobby: set your name, share your squad code, and fill up to 3 slots with **AI teammates**. Each AI teammate picks a squad member to play alongside — you or an online friend, spreading out between you — and jumps when the first of you jumps; it loots chests around (further out while it only has a pickaxe), heals itself, runs to help whoever in the squad is being shot at, and never shoots you. If you fall, it moves on to a friend who is still alive; if no human of the squad is left, the AI teammates play on as a squad of their own (one leads, the others stick with it) and you spectate them until the squad is out or wins. Enemy bots then play in squads of 4. The **Join a squad** field accepts a friend's code, but joining people on other devices needs an online game server, which this version doesn't include yet (it tells you so).
+- Choose **Solo** to play alone against 29 bots (30 players per match), or **Squad** to open the squad lobby: set your name, share your squad code, and fill up to 3 slots with **AI teammates**. Each AI teammate picks a squad member to play alongside — you or an online friend, spreading out between you — and jumps when the first of you jumps; it loots chests around (further out while it only has a pickaxe), heals itself, runs to help whoever in the squad is being shot at, and never shoots you. If you fall, it moves on to a friend who is still alive; if no human of the squad is left, the AI teammates play on as a squad of their own (one leads, the others stick with it) and you spectate them until the squad is out or wins. Enemy bots then play in squads of 4. Use a squad code to play with friends as described under **Playing online with friends**.
 - Choose **Versus** to play against your friends (1v1 or free for all, up to 8 players) on **Skirmish Isle**, a small island of its own. See *Versus* below.
 - The bus flies high (about 90 m) on a random route across the **whole island**, so you can glide a long way after jumping. Drag the mouse (or swipe) to orbit the camera around it, jump with **Space** or the on-screen button, or wait: the bus auto-drops everyone when it leaves the island, then flies off and disappears.
 - **Glider**: with no keys pressed you drift straight down; press **WASD** to glide in that direction (relative to where you look). You land wherever you touch down, rooftops included.
