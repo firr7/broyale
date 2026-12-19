@@ -12,7 +12,7 @@ Il progetto è **Skyfall — Verdant Reach**, un battle royale 3D in terza perso
 
 Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l’ultima riga.
 
-> Apri firr7/broyale e leggi CONTESTO.md sul ramo main. Controlla le modifiche successive e le PR aperte che riguardano il mio lavoro. Usa SVILUPPO.md per i dettagli. Se non riesci a leggere la repository, dimmelo.
+> Apri firr7/broyale e leggi CONTESTO.md sul ramo main. Controlla le modifiche successive e le PR aperte che riguardano il mio lavoro. Usa SVILUPPO.md per i dettagli. Dopo modifiche significative aggiorna il passaggio di consegne in CONTESTO.md. Se non riesci a leggere la repository, dimmelo.
 > Oggi vorrei lavorare su …
 
 ## Ultimo passaggio di consegne
@@ -61,4 +61,4 @@ Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per 
 
 Dopo un cambiamento significativo aggiorna **Ultimo passaggio di consegne** nello stesso ramo. Indica data, commit o PR di riferimento, comportamento cambiato, decisioni da preservare, prove effettivamente svolte, dubbi e prossimo passo concordato. Se la pubblicazione è ancora in corso, indicalo. Mantieni breve la sezione e lascia la cronologia completa a Git.
 
-Aggiorna [SVILUPPO.md](SVILUPPO.md) se cambia il modo di sviluppare e [README.md](README.md) se cambiano comandi o regole per i giocatori. [AGENTS.md](AGENTS.md) e [CLAUDE.md](CLAUDE.md) rimandano a questo file. Evita di duplicare lo stato del progetto o salvare conversazioni private e credenziali.
+Aggiorna [SVILUPPO.md](SVILUPPO.md) se cambia il modo di sviluppare e [README.md](README.md) se cambiano comandi o regole per i giocatori. Evita di duplicare lo stato del progetto o salvare conversazioni private e credenziali.
