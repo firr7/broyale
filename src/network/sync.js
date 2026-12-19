@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
 import { clamp } from '../core/math.js';
-import { WEAPON_NAMES, CONSUMABLES } from '../config/items.js';
+import { WEAPONS, WEAPON_NAMES } from '../config/items.js';
 import { GLIDER_Y, DEFAULT_SKINS } from '../character/body.js';
 import { setCharacterShadow } from '../character/skin.js';
 import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld } from '../character/avatar.js';
@@ -14,10 +14,12 @@ import { player } from '../match/player.js';
 import { match } from '../match/session.js';
 import { damageBot } from '../combat/damage.js';
 import { botNoise } from '../ai/targeting.js';
-import { dropBotLoot } from '../ai/loot.js';
+import { packBots, unpackBots } from './botStream.js';
+import { resolveCollisions } from '../physics/movement.js';
+import { newTrack, sample, advance, clearPath } from './motion.js';
 import { net, isClient, r2 } from './session.js';
-import { sendTo } from './transport.js';
-import { STATE_CODES, BOT_STATUS } from './protocol.js';
+import { sendTo, sendHost } from './transport.js';
+import { STATE_CODES, BOT_STATUS, newer, validPlayer, canStream } from './protocol.js';
 import { matesAlive, humansAlive, versusCheck, hostEnd } from './results.js';
 
 const tmpA = new THREE.Vector3();
@@ -53,7 +55,7 @@ function makeRemote(id, name, color) {
   setCharacterVisible(avatar.mesh, false);
   avatar.glider.visible = false;
   const rec = {
-    id, name, color, avatar, remoteId: id, team: 0,
+    id, name, color, avatar, remoteId: id, team: 0, received: 0, track: newTrack(),
     pos: new THREE.Vector3(), view: new THREE.Vector3(), yaw: 0, pitch: 0, s: 0, flags: 0, weapon: 'SIDEARM',
     health: 100, shield: 0, alive: true, left: false, status: 'away', crouching: false, seen: false,
   };
@@ -72,12 +74,11 @@ function clearRemotes() {
 }
 
 function applyPlayerState(rec, s) {
-  // ignore malformed updates (a broken or tampered message must not put NaN into the physics)
-  if (!Array.isArray(s) || s.length < 12) return;
-  for (let i = 1; i <= 10; i++) if (typeof s[i] !== 'number' || !Number.isFinite(s[i])) return;
-  if (Math.abs(s[1]) > 5000 || Math.abs(s[3]) > 5000 || Math.abs(s[2]) > 2000) return;
-  rec.pos.set(s[1], s[2], s[3]);
-  if (!rec.seen) { rec.view.copy(rec.pos); rec.seen = true; resetRig(rec.avatar.mesh, s[1], s[3], s[4] + Math.PI); }
+  if (!validPlayer(s) || s[0] !== rec.id || rec.left) return false;
+  const snap = !rec.seen || rec.s !== s[6] || !s[11];
+  sample(rec, s[1], s[2], s[3], snap);
+  if (snap) resetRig(rec.avatar.mesh, s[1], s[3], s[4] + Math.PI);
+  rec.seen = true;
   rec.yaw = s[4];
   rec.pitch = s[5];
   rec.s = s[6];
@@ -88,6 +89,7 @@ function applyPlayerState(rec, s) {
   if (!rec.left) rec.alive = !!s[11];
   rec.crouching = !!(rec.flags & 4);
   rec.status = rec.alive && rec.s === STATE_CODES.ground ? 'alive' : 'away';
+  return true;
 }
 
 function remoteShot(rec, point) {
@@ -101,10 +103,10 @@ function remoteShot(rec, point) {
 }
 
 /** Host: a friend's update (their character + shots they fired). */
-function receivePlayerState(s, fx, id) {
+function receivePlayerState(s, fx, id, seq) {
   const rec = net.remote.get(id);
-  if (!rec || !Array.isArray(s)) return;
-  applyPlayerState(rec, s);
+  if (!rec || !newer(seq, rec.received) || !applyPlayerState(rec, s)) return;
+  rec.received = seq;
   if (Array.isArray(fx)) {
     for (const shot of fx.slice(0, 12)) {
       if (!Array.isArray(shot) || shot.length < 3 || !Number.isFinite(shot[0]) || !Number.isFinite(shot[1]) || !Number.isFinite(shot[2])) continue;
@@ -117,9 +119,13 @@ function receivePlayerState(s, fx, id) {
 
 /** Client: the host's snapshot of bots, storm, bus and everybody's characters. */
 function applySnapshot(msg) {
-  if (!net.online) return;
-  match.busTime = msg.bt;
   const st = msg.st;
+  if (!net.online || !newer(msg.seq, net.received) || !Number.isFinite(msg.bt)
+    || st.length !== 11 || !st.every(Number.isFinite) || ![0, 1, 2].includes(st[1])) return;
+  const states = unpackBots(msg.b, bots.length);
+  if (!states) return;
+  net.received = msg.seq;
+  match.confirmedBusTime = msg.bt;
   storm.index = st[0];
   storm.stage = ['wait', 'shrink', 'final'][st[1]];
   storm.remaining = st[2];
@@ -129,15 +135,15 @@ function applySnapshot(msg) {
   storm.nextRadius = st[8];
   storm.damage = st[9];
   storm.stageTime = st[10];
-  msg.b.forEach((e, i) => {
+  states.forEach((e, i) => {
     const bot = bots[i];
-    if (!bot) return;
     const status = BOT_STATUS[e[0]];
+    const inactive = status === 'dead' || status === 'bus';
     if (status !== bot.status) {
       if (status === 'dead') {
         setCharacterVisible(bot.mesh, false);
         bot.glider.visible = false;
-        if (bot.status === 'alive') { for (const name of CONSUMABLES) bot.heals[name] = 0; dropBotLoot(bot); }
+        // Loot is an independent host event, never inferred from the held model.
       }
       if (status === 'gliding' || (status === 'alive' && bot.status === 'bus')) {
         bot.pos.set(e[1], e[2], e[3]);
@@ -145,20 +151,26 @@ function applySnapshot(msg) {
       }
       bot.status = status;
     }
-    bot.netTarget = bot.netTarget || new THREE.Vector3();
+    if (inactive) return;
+    bot.netTarget ??= new THREE.Vector3();
     bot.netTarget.set(e[1], e[2], e[3]);
     bot.facing = e[4];
     bot.netFlags = e[5];
     bot.health = e[6];
     bot.shield = e[7];
-    if (WEAPON_NAMES[e[8]]) bot.weapon = bot.held = WEAPON_NAMES[e[8]];
+    const held = WEAPON_NAMES[e[8]];
+    if (held) {
+      bot.held = held;
+      if (!WEAPONS[held].consumable) bot.weapon = held;
+    }
   });
   for (const s of msg.p) {
-    if (s[0] === net.myId) continue;
+    if (!Array.isArray(s) || s[0] === net.myId) continue;
     const rec = net.remote.get(s[0]);
     if (rec) applyPlayerState(rec, s);
   }
   for (const f of msg.fx) {
+    if (!Array.isArray(f) || f.length !== 5 || !Number.isFinite(f[2]) || !Number.isFinite(f[3]) || !Number.isFinite(f[4])) continue;
     if (f[0] === 'b') {
       const bot = bots[f[1]];
       if (!bot || bot.status === 'dead') continue;
@@ -183,8 +195,7 @@ function updateRemoteAvatars(dt) {
     if (mesh.visible !== visible) setCharacterVisible(mesh, visible);
     glider.visible = visible && rec.s === STATE_CODES.gliding && !(rec.flags & 128);
     if (!visible) continue;
-    if (rec.view.distanceToSquared(rec.pos) > 400) rec.view.copy(rec.pos);
-    else rec.view.lerp(rec.pos, 1 - Math.exp(-14 * dt));
+    advance(rec, dt, rec.s === STATE_CODES.ground ? resolveCollisions : null);
     mesh.position.copy(rec.view);
     setCharacterShadow(mesh, mesh.position.distanceToSquared(camera.position) < 70 * 70);
     animateCharacter(mesh, dt, {
@@ -210,8 +221,12 @@ function updateBotPuppets(dt) {
       if (bot.mesh.visible && bot.status !== 'alive' && bot.status !== 'gliding') setCharacterVisible(bot.mesh, false);
       continue;
     }
-    if (bot.pos.distanceToSquared(bot.netTarget) > 900) bot.pos.copy(bot.netTarget);
-    else bot.pos.lerp(bot.netTarget, 1 - Math.exp(-12 * dt));
+    const ground = bot.status === 'alive';
+    const snap = ground && bot.pos.distanceToSquared(camera.position) < 90 * 90
+      ? !clearPath(bot.pos, bot.netTarget, resolveCollisions, 0.65)
+      : bot.pos.distanceToSquared(bot.netTarget) > 100;
+    if (snap) bot.pos.copy(bot.netTarget);
+    else bot.pos.lerp(bot.netTarget, 1 - Math.exp(-15 * dt));
     const mesh = bot.mesh;
     mesh.position.copy(bot.pos);
     const d2 = mesh.position.distanceToSquared(camera.position);
@@ -241,20 +256,18 @@ function updateBotPuppets(dt) {
 
 /** Shots to show this snapshot; if more piled up (a big fight), the oldest are dropped instead of lagging behind. */
 function takeEffects() {
-  const fx = net.fx.splice(0, 60);
+  const fx = net.fx.slice(-60);
   net.fx.length = 0;
   return fx;
 }
 function hostSnapshot() {
   const stage = { wait: 0, shrink: 1, final: 2 }[storm.stage];
   return {
-    t: 's',
+    t: 's', round: net.round, seq: ++net.sequence,
     bt: r2(match.busTime),
     st: [storm.index, stage, r2(storm.remaining), r2(storm.radius), r2(storm.center.x), r2(storm.center.y),
       r2(storm.nextCenter.x), r2(storm.nextCenter.y), r2(storm.nextRadius), storm.damage, r2(storm.stageTime)],
-    b: bots.map((bot) => [BOT_STATUS.indexOf(bot.status), r2(bot.pos.x), r2(bot.pos.y), r2(bot.pos.z), r2(bot.facing),
-      (bot.aiming ? 1 : 0) | (bot.sprinting ? 2 : 0) | (bot.airborne ? 4 : 0) | (bot.using ? 8 : 0) | (bot.reloadUntil ? 16 : 0) | (match.time - (bot.swingStart ?? -9) < 0.5 ? 32 : 0) | (bot.status === 'gliding' && bot.skydive ? 64 : 0),
-      Math.max(0, Math.round(bot.health)), Math.round(bot.shield || 0), WEAPON_NAMES.indexOf(bot.held)]),
+    b: packBots(bots, match.time),
     p: [selfState(), ...[...net.remote.values()].map((rec) => [rec.id, r2(rec.pos.x), r2(rec.pos.y), r2(rec.pos.z), r2(rec.yaw), r2(rec.pitch),
       rec.s, rec.flags, WEAPON_NAMES.indexOf(rec.weapon), rec.health, rec.shield, rec.alive ? 1 : 0])],
     fx: takeEffects(),
@@ -263,15 +276,20 @@ function hostSnapshot() {
 
 /** Per frame networking: host streams snapshots, client streams its character. */
 function updateNetwork(dt) {
-  if (!net.online) return;
+  if (!net.online || match.resultSet) return;
   updateRemoteAvatars(dt);
   net.sendClock -= dt;
   if (net.role === 'host') {
     if (net.sendClock <= 0 && net.conns.size) {
-      net.sendClock = 1 / 12;
-      const snapshot = hostSnapshot();
-      // only to the friends still in the match (one who went back to the lobby doesn't need it)
-      for (const [id, conn] of net.conns) if (conn.open && !net.remote.get(id)?.left) conn.send(snapshot);
+      net.sendClock = Math.max(0, net.sendClock + 1 / 15);
+      let snapshot;
+      for (const [id, conn] of net.conns) {
+        if (net.remote.get(id)?.left) continue;
+        if (!canStream(conn)) { net.skipped++; continue; }
+        snapshot ??= hostSnapshot();
+        conn.send(snapshot);
+      }
+      if (!snapshot) net.fx.length = 0;
     }
     if (match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate') {
       if (match.mode === 'versus') versusCheck();
@@ -279,8 +297,10 @@ function updateNetwork(dt) {
       else if (bots.every((bot) => bot.status === 'dead' || bot.mate)) hostEnd(true);
     }
   } else if (net.sendClock <= 0 && net.hostConn && net.hostConn.open) {
-    net.sendClock = 1 / 15;
-    net.hostConn.send({ t: 'p', s: selfState(), fx: net.fx.splice(0, 12) });
+    net.sendClock = Math.max(0, net.sendClock + 1 / 15);
+    if (canStream(net.hostConn, 2048)) sendHost({ t: 'p', seq: ++net.sequence, s: selfState(), fx: net.fx.slice(-12) });
+    else net.skipped++;
+    net.fx.length = 0;
   }
 }
 
@@ -295,7 +315,7 @@ function shareShot(point) {
 function hitHuman(rec, amount) {
   const d = Math.round(amount * 10) / 10;
   if (net.role === 'host') sendTo(rec.id, { t: 'dmg', a: d, src: 'player', by: net.myId });
-  else if (net.hostConn && net.hostConn.open) net.hostConn.send({ t: 'pvp', to: rec.id, d });
+  else if (net.hostConn && net.hostConn.open) sendHost({ t: 'pvp', to: rec.id, d });
   // predicted locally so the damage number and the shield colour feel right; the snapshot corrects it
   const absorbed = Math.min(rec.shield || 0, d);
   rec.shield -= absorbed;
@@ -308,7 +328,7 @@ function hitBot(bot, amount) {
   if (isClient()) {
     if (net.hostConn?.open) {
       const d = Math.round(amount * 10) / 10;
-      net.hostConn.send({ t: 'hit', b: bot.id - 1, d });
+      sendHost({ t: 'hit', b: bot.id - 1, d });
       net.hitsSent++;
       // Predict shield depletion between host snapshots, as for human targets.
       bot.shield = Math.max(0, (bot.shield || 0) - d);

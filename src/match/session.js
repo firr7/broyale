@@ -5,7 +5,7 @@ import { MATCH_PLAYERS, VERSUS_MAX, SQUAD_MAX } from '../config/modes.js';
 // lobbyMode is the menu selection, mode is fixed for the duration of a round.
 const match = {
   state: 'menu', lobbyMode: 'solo', mode: 'solo',
-  time: 0, busTime: 0, busLength: 66, busAltitude: 320,
+  time: 0, busTime: 0, confirmedBusTime: 0, busLength: 66, busAltitude: 320,
   toastTimer: 0, hitMarkerTimer: 0, aliveCount: MATCH_PLAYERS, resultSet: false,
 };
 

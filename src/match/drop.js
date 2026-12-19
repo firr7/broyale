@@ -10,6 +10,7 @@ import { match, busRoute } from './session.js';
 import { ui, setText } from '../ui/dom.js';
 import { showToast, updatePhase } from '../ui/hud.js';
 import { dropBot } from '../ai/squad.js';
+import { followBus } from '../network/protocol.js';
 import { isClient } from '../network/session.js';
 
 /* =====================================================================
@@ -44,7 +45,9 @@ function planBusRoute() {
 
 function updateBus(dt) {
   if (!bus.visible) return;
-  match.busTime += dt;
+  match.busTime = isClient()
+    ? followBus(match.busTime, dt, match.confirmedBusTime, busRoute.autoDrop)
+    : match.busTime + dt;
   const t = Math.min(match.busTime / match.busLength, 1);
   bus.position.lerpVectors(busRoute.start, busRoute.end, t);
   bus.position.y = match.busAltitude + Math.sin(match.busTime * 0.7) * 0.5;

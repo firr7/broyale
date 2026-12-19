@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { camera, raycaster } from '../engine/scene.js';
-import { MATS_MAX, MATS_PER_DAMAGE, PICKAXE_PIECE_DAMAGE } from '../config/building.js';
+import { PICKAXE_PIECE_DAMAGE } from '../config/building.js';
 import { TAU, clamp, rand } from '../core/math.js';
 import { WEAPONS } from '../config/items.js';
 import { fireFx, muzzleWorld } from '../character/avatar.js';
@@ -10,7 +10,6 @@ import { playerMesh, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
 import { input } from '../input/state.js';
-import { ui } from '../ui/dom.js';
 import { showToast, syncHud } from '../ui/hud.js';
 import { playerSpread, startUse, startReload } from './items.js';
 import { screenCenter, eyeHeight } from './aim.js';
@@ -104,13 +103,6 @@ function swingPickaxe() {
     if (sounds.pickhit) playSample('pickhit', { volume: 0.5, rate: 0.7 + Math.random() * 0.1, when: 0.1 });
     else playTone(110, 0.08, 0.12, 'square');
     const res = hitPiece(thing.piece, PICKAXE_PIECE_DAMAGE, thing.point, true);
-    if (res && !thing.piece.build) {
-      const gain = Math.round(res.dealt * MATS_PER_DAMAGE);
-      if (gain > 0 && player.mats < MATS_MAX) {
-        player.mats = Math.min(MATS_MAX, player.mats + gain);
-        bumpMats(gain);
-      }
-    }
     if (res && res.broke) playTone(80, 0.18, 0.14, 'sawtooth');
     syncHud();
     return;
@@ -122,15 +114,6 @@ function swingPickaxe() {
     spawnImpact(wall.point, '#e8e2c8');
     playTone(110, 0.08, 0.12, 'square');
   }
-}
-
-/** "+10" next to the materials counter. */
-function bumpMats(gain) {
-  const el = ui['mats-count'].parentElement;
-  el.dataset.gain = `+${gain}`;
-  el.classList.remove('gain');
-  void el.offsetWidth;
-  el.classList.add('gain');
 }
 
 function tryShoot(held = false) {

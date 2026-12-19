@@ -1,3 +1,4 @@
+import { SpatialGrid } from '../core/spatialGrid.js';
 import { facade, skyline, ridgeHeight } from './architecture.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -28,6 +29,22 @@ function registerHouse(h) {
 }
 const housesNear = (x, z) => houseGrid.get(cellKey(Math.floor(x / HOUSE_CELL), Math.floor(z / HOUSE_CELL))) || NO_HOUSES;
 const houseOccluders = [];
+const cameraGrid = new SpatialGrid(32);
+const CAMERA_REACH = 16;
+function registerCameraMesh(mesh) {
+  mesh.geometry.computeBoundingBox();
+  mesh.geometry.computeBoundingSphere();
+  mesh.updateMatrixWorld(true);
+  houseOccluders.push(mesh);
+  const { center, radius } = mesh.geometry.boundingSphere;
+  cameraGrid.add(mesh, center.x, center.z, radius + CAMERA_REACH);
+}
+// The grid is padded by the longest normal camera ray. Longer debug camera
+// distances can still use the full list without losing a distant obstruction.
+export function cameraCandidates(ray) {
+  const { x, z } = ray.ray.origin;
+  return ray.far <= CAMERA_REACH ? cameraGrid.at(x, z) : houseOccluders;
+}
 const buildingParts = new Map();
 const WALL_T = 0.5, DOOR_W = 3.4, DOOR_H = 5, ROOF_OV = 1.3;
 const wallMats = new Map();
@@ -253,9 +270,7 @@ function makeBuilding(x, z, angle, { place, w, d, h = 7, wallHex, roofHex }) {
   occluders.push(collisionMesh);
   const cameraMesh = new THREE.Mesh(mergeGeometries([...solid, ...cameraOnly]), collisionMesh.material);
   bindPieces([...solid, ...cameraOnly], cameraMesh);
-  cameraMesh.geometry.computeBoundingSphere();
-  cameraMesh.updateMatrixWorld(true);
-  houseOccluders.push(cameraMesh);
+  registerCameraMesh(cameraMesh);
 
   const lamp = frame.localToWorld(new THREE.Vector3(livingCx, h - 1.75, 0.6));
   const house = {
@@ -611,9 +626,7 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
   occluders.push(collisionMesh);
   const cameraMesh = new THREE.Mesh(mergeGeometries([...solid, ...cameraOnly]), collisionMesh.material);
   bindPieces([...solid, ...cameraOnly], cameraMesh);
-  cameraMesh.geometry.computeBoundingSphere();
-  cameraMesh.updateMatrixWorld(true);
-  houseOccluders.push(cameraMesh);
+  registerCameraMesh(cameraMesh);
 
   // chests: one on the ground floor (bots loot those), more upstairs and on tall roofs
   const chestX = w / 2 - WALL_T / 2 - 1.8;

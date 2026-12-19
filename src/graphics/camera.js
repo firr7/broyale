@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { scene, camera, settings } from '../engine/scene.js';
 import { coastRadius, locations, terrainY } from '../world/terrain.js';
 import { buildsNear, buildOcc, buildRayHit } from '../building/structures.js';
-import { houses, houseOccluders, STOREY } from '../world/buildings.js';
+import { houses, cameraCandidates, STOREY } from '../world/buildings.js';
 import { houseAt } from '../world/floors.js';
 import { clamp, lerp, approach } from '../core/math.js';
 import { setCharacterVisible, placeBlob, animateCharacter } from '../character/avatar.js';
@@ -27,6 +27,7 @@ const cameraLook = new THREE.Vector3();
    Camera
    ===================================================================== */
 const camRay = new THREE.Raycaster();
+const cameraHits = [];
 const camPivot = new THREE.Vector3();
 let camReach = 10;
 let LOBBY = null;
@@ -111,7 +112,8 @@ function updateCamera(dt) {
     tmpB.divideScalar(want || 1);
     camRay.set(camPivot, tmpB);
     camRay.far = want + 0.4;
-    const hit = camRay.intersectObjects(houseOccluders, false)[0];
+    cameraHits.length = 0;
+    const hit = camRay.intersectObjects(cameraCandidates(camRay), false, cameraHits)[0];
     let blocked = hit ? hit.distance : Infinity;
     if (buildOcc.size && buildsNear(camPivot.x, camPivot.z)) blocked = Math.min(blocked, buildRayHit(camRay.ray, camRay.far)?.distance ?? Infinity); // your own box keeps the camera in too
     const allowed = blocked < Infinity ? Math.max(0.6, blocked - 0.45) : want;

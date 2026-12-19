@@ -68,14 +68,18 @@ The GitHub Actions workflow in `.github/workflows/main.yml` builds and deploys t
 
 Open **Squad** in the menu: your squad gets a code like `VR-7K2Q` and goes online automatically. Friends open the game, choose **Squad**, type your code in **Join a friend's squad** and press **Join**. Up to 4 people per squad; empty places can be filled with AI teammates. Only the leader deploys; everyone drops on the same bus into the same match, and each friend takes the place of one bot (always 30 players). Loot lying on the ground (floor loot, chest loot, dropped items) is personal: each player sees and picks up their own.
 
-How it works: browsers connect **directly to each other** with WebRTC through [PeerJS](https://peerjs.com/). The squad code is the leader's address. The leader's browser runs the match (bots, storm, chests, damage) and streams it to friends about 12 times a second; each friend streams their own character back. Breaking and building are shared too: the leader keeps the health of every piece and hands out the ids of new builds (a friend's build shows up on their own screen at once; if two people build on the same spot at the same moment, one piece stands and the other gets the materials back). If you're eliminated while a friend is still alive you spectate them; the match ends when the whole squad is out or every rival is gone.
+Browsers connect through [PeerJS](https://peerjs.com/) over WebRTC. The leader runs the bots, storm and shared world. Players send their positions up to 15 times a second. If a link gets congested, the game skips redundant position samples. Movement between samples checks walls and doorways.
+
+Everyone sees the same floor loot, chest contents and items left behind by defeated bots. Drop an item from **Tab** to pass it to a friend. The leader confirms each pickup once, even when two people reach for the same item. A small shield stack holds up to six and a large shield stack holds up to three.
+
+The leader confirms wall breaks, materials and new builds. Your new piece appears immediately. If two people build on the same spot at the same time, one piece stands and the other player gets the materials back. Eliminated players can spectate their teammates.
 
 Things to know:
 
 - **No game server of our own**, but two public helpers are used: the free PeerJS cloud server to *introduce* players to each other (it never sees gameplay), and public STUN/TURN servers to get through home routers. Both are shared, best-effort services; for heavy traffic PeerJS recommends hosting your own PeerServer.
 - Some networks (strict corporate/school networks, some mobile carriers) can still block direct connections.
 - The leader's connection matters: if the leader leaves, the match ends for everyone.
-- Friends must run the same version of the game (if they get a version message, everyone reloads).
+- Friends must run the same game version and map. If either check fails, reload the game on all devices before joining again.
 - In **Squads** friends are always on the same team against the bots; to fight each other, use **Versus**.
 - The leader can switch to another tab or app for a moment (to send the code, say): the match keeps running for everyone in the background. On phones the system may still pause a page that isn't on screen, so the leader should come back quickly.
 - A friend who leaves a match with **Exit game** goes back to the lobby and stays in the squad, ready for the next match.

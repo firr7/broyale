@@ -31,11 +31,11 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Piccone a due mani | `config/pickaxe.js`, `character/pickaxe.js` | `graphics/weapons.js`, `character/avatar.js`, `character/skin.js` |
 | Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js` |
 | Inventario e interfaccia | `gameplay/inventory.js`, `ui/inventory.js` | `ui/hud.js`, `ui/map.js`, `style.css`, `../index.html` |
-| Partite online | `network/lobby.js`, `network/sync.js` | `network/session.js`, `network/protocol.js`, `network/results.js` |
+| Partite online | `network/lobby.js`, `network/sync.js` | `network/session.js`, `network/protocol.js`, `network/loot.js`, `network/botStream.js`, `network/motion.js` |
 
 ## Armi e località
 
-La rarità appartiene al singolo oggetto. Per le statistiche effettive usa `slotStats(item)` o `itemStats(name, rarity)`. Gli ID delle armi restano stabili. Con `?debug&offline` puoi provare `window.__game.weapon('RANGER AR', 'legendary')` durante una partita. Il protocollo `skyfall-net-19` include la provenienza del colpo per gli indicatori direzionali. Aggiorna entrambi i client prima delle prove.
+La rarità appartiene al singolo oggetto. Per le statistiche effettive usa `slotStats(item)` o `itemStats(name, rarity)`. Gli ID delle armi restano stabili. Con `?debug&offline` puoi provare `window.__game.weapon('RANGER AR', 'legendary')` durante una partita. Il protocollo corrente è `skyfall-net-20`. Aggiorna entrambi i client prima delle prove.
 
 Per cambiare un edificio scegli il tema della località e modifica le finiture in `world/architecture.js`. Le decorazioni fanno parte dei pezzi distruttibili e non hanno collisioni proprie. Mantieni la stessa altezza del colmo per geometria e calcolo del piano di appoggio.
 
@@ -62,6 +62,14 @@ Per lavori paralleli, condividi la stessa copia aggiornata con chi sviluppa il g
 - **Aggiungere un’arma.** Inseriscila in fondo a `WEAPONS` mantenendo stabili gli indici esistenti. Definisci le statistiche per i bot, aggiorna le probabilità in `config/loot.js` e verifica il modello, l’icona in `icons.js` e il suono in `engine/audio.js`. Le probabilità di ogni tabella devono sommare a 1.
 - **Aggiungere una località.** Parti da una voce di `config/locations.js` e assegna coordinate, isola, tema e disposizione. Verifica pendenze, collisioni, posizione dei forzieri e capacità delle mesh istanziate. La generazione usa semi fissi. Se cambiano gli identificativi della mappa o il formato dei messaggi, aggiorna `NET_VERSION` in `network/session.js` e prova due client della stessa versione.
 
+## Stato condiviso
+
+La lobby verifica la versione e la firma della mappa. Il confronto usa gli edifici, le casse e i collisori dei pezzi distruttibili. Il generatore usa un ordine fisso per Highcastle. Un comparatore casuale in `Array.sort` può consumare un numero di estrazioni diverso tra browser e spostare interi quartieri.
+
+Usa `sendHost`, `sendTo` e `broadcast` per gli eventi di gioco. Ogni round ha un ID. I messaggi di posizione hanno anche un numero progressivo. In caso di congestione, il mittente salta i campioni sostituibili e conserva gli eventi persistenti. Ogni aggiornamento dei bot è indipendente dai precedenti. Il campo `held` può contenere una cura. La visualizzazione del giocatore remoto segue i campioni recenti e verifica il percorso contro i collisori attivi.
+
+L’host assegna gli ID degli oggetti a terra, compresi quelli scartati dai giocatori. Gli ospiti mandano `take` e aggiornano l’inventario dopo `taken`. L’host decide la prima richiesta valida e propaga la rimozione. Il contenuto dell’inventario resta locale. Per le pile di cure si accettano solo interi da 1 al limite in `config/items.js`. L’host conferma le distruzioni e assegna i materiali in base ai danni effettivi. Una previsione di costruzione viene rimborsata una volta sola se respinta.
+
 ## Verifiche
 
 ```sh
@@ -75,11 +83,17 @@ I test automatici verificano configurazione, bottino, tempesta, località, ricer
 ```sh
 npx playwright-core install chromium
 npm run test:browser
+npm run test:multiplayer
 ```
 
 Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, la presa delle dita lungo due colpi alternati, il passaggio al fucile, le modifiche a muri, pavimenti e rampe, la quota del pianerottolo e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
 
+Il test multiplayer usa due pagine Chromium e sostituisce PeerJS solo nel server Vite di prova. Usa 75 ms di latenza per tratta, scarta un campione di posizione ogni quattro e simula una coda piena. Verifica anche una rivincita senza ricaricare. Il test di produzione conserva il rendering. Quello di rete lo disabilita per isolare la simulazione.
+
 ## Ottimizzazioni e limiti misurati
+
+- Su 1.716 raggi di telecamera, la griglia ha passato a Three.js 4.617 edifici candidati contro 245.388. Gli ostacoli e le distanze coincidevano. La prova verifica anche porte e pareti di 143 edifici.
+- Con 29 bot attivi nel campione di `tests/multiplayer.test.js`, la sezione dei bot occupa 736 caratteri Base64 contro 1.219 della lista JSON. La misura esclude il resto del messaggio e il trasporto. La minimappa viene ridisegnata al massimo 30 volte al secondo.
 
 - Durante l’integrazione, il confronto fra la versione monolitica con il piccone a due mani e quella modulare ha restituito gli stessi 1.580 vertici del modello. In 384 campioni, le matrici di attrezzo, braccia, busto, testa e articolazioni delle mani sono risultate uguali dopo arrotondamento a nove decimali. Il confronto ha incluso riposo, corsa, scatto, accovacciamento, salto e movimento laterale.
 

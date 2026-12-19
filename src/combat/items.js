@@ -11,8 +11,9 @@ import { showToast, syncHud } from '../ui/hud.js';
 import { selectSlot, fallbackSlot, pickUpDrop } from '../gameplay/inventory.js';
 import { nearestDrop, openChest, nearestChest } from '../gameplay/loot.js';
 import { inventory } from '../ui/inventory.js';
-import { net, isClient, isOnlineHost } from '../network/session.js';
-import { broadcast } from '../network/transport.js';
+import { validStack } from '../gameplay/lootRules.js';
+import { net, isClient } from '../network/session.js';
+import { sendHost } from '../network/transport.js';
 
 /* ---- using heals and shields (hold the item, click, wait) ---- */
 /**
@@ -61,7 +62,7 @@ function startUse() {
   if (match.state !== 'ground' || player.using || !player.alive) return;
   const slot = activeSlot();
   const info = slot && WEAPONS[slot.name];
-  if (!info || !info.consumable || slot.count <= 0) return;
+  if (!info || !info.consumable || !validStack(slot.name, slot.count)) return;
   if (info.kind === 'shield' && player.shield >= info.cap) { showToast(info.cap < 100 ? 'SMALL SHIELDS ONLY GO UP TO 50' : 'SHIELD IS ALREADY FULL'); return; }
   if (info.kind === 'health' && player.health >= info.cap) { showToast(info.cap < 100 ? 'BANDAGES ONLY HEAL UP TO 75' : 'HEALTH IS ALREADY FULL'); return; }
   if (player.sprinting) return;
@@ -75,7 +76,7 @@ function finishUse() {
   player.using = null;
   ui['use-progress'].classList.add('hidden');
   const slot = player.slots[use.slot];
-  if (!slot || slot.name !== use.name) return;
+  if (!slot || slot.name !== use.name || !validStack(slot.name, slot.count)) return;
   const info = WEAPONS[use.name];
   if (info.kind === 'shield') {
     const before = player.shield;
@@ -121,13 +122,11 @@ function interact() {
       // the host decides who gets a chest when two people open it at once
       if (!chest.pending && net.hostConn && net.hostConn.open) {
         chest.pending = true;
-        net.hostConn.send({ t: 'chest', i: chest.index });
-        setTimeout(() => { chest.pending = false; }, 2000);
+        sendHost({ t: 'chest', i: chest.index });
       }
       return;
     }
     openChest(chest);
-    if (isOnlineHost()) broadcast({ t: 'chestOpen', i: chest.index });
   }
 }
 

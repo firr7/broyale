@@ -112,7 +112,7 @@ function botOpenChest(bot, chest) {
 /** Eliminated players drop their loot, like in Fortnite. */
 function dropBotLoot(bot) {
   if (match.state === 'menu') return;
-  if (bot.weapon && bot.weapon !== 'PICKAXE') {
+  if (WEAPONS[bot.weapon]?.ammo) {
     const info = WEAPONS[bot.weapon];
     dropItem({ name: bot.weapon, rarity: bot.rarity, ammo: info.mag }, bot.pos, 1.0);
     dropItem({ ammoType: info.ammo, amount: AMMO_AMOUNT[info.ammo] }, bot.pos, 1.3);

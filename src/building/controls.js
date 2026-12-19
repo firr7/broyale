@@ -15,11 +15,26 @@ import { screenCenter, eyeHeight } from '../combat/aim.js';
 import { edit } from './editState.js';
 import { occluderHit } from '../physics/sight.js';
 import { net, isClient, isOnlineHost } from '../network/session.js';
-import { broadcast } from '../network/transport.js';
+import { broadcast, sendHost } from '../network/transport.js';
 
 const tmpC = new THREE.Vector3();
 
 let tempBuildSeq = 0;
+const pendingBuilds = new Map();
+export function resetPlacement() {
+  pendingBuilds.clear();
+  placement.lastBuildAt = -1;
+  placement.lastNoMatsToast = -10;
+  closeEdit();
+}
+export function rejectBuild(q) {
+  const mine = pendingBuilds.get(q);
+  if (!mine) return;
+  pendingBuilds.delete(q);
+  destroyBuild(mine, false);
+  player.mats = Math.min(MATS_MAX, player.mats + BUILD_COST);
+  syncHud();
+}
 const placement = { lastBuildAt: -1, lastNoMatsToast: -10 };
 
 /* ---------- build mode ---------- */
@@ -108,11 +123,10 @@ function setBuildMode(kind) {
 }
 function updateBuildGhost() {
   for (const kind of BUILD_KINDS) ghosts[kind].visible = false;
-  // (online, a build of ours the host never confirmed — the message lost, or the host gone — goes, materials back)
-  if (tempBuildSeq && isClient() && Math.floor(match.time * 2) !== Math.floor((match.time - 1 / 30) * 2)) {
-    for (const b of builds.values()) {
-      if (b.temp && match.time - b.sentAt > 5) { destroyBuild(b, false); player.mats = Math.min(MATS_MAX, player.mats + BUILD_COST); syncHud(); }
-    }
+  // Hide stale previews. The reliable reply still decides the refund, even
+  // if another build has already replaced this preview at the same spot.
+  for (const b of pendingBuilds.values()) {
+    if (!b.broken && match.time - b.sentAt > 5) destroyBuild(b, false);
   }
   updateEdit();
   if (!player.build || edit.b) return;
@@ -140,7 +154,16 @@ function tryBuild(held = false) {
   if (isClient()) {
     const q = ++tempBuildSeq;
     b = createBuild(spec, -q, net.myId);
-    if (b) { b.temp = q; b.sentAt = match.time; net.hostConn?.open && net.hostConn.send({ t: 'bd', ...spec, q }); }
+    if (b) {
+      b.temp = q;
+      b.sentAt = match.time;
+      pendingBuilds.set(q, b);
+      if (!sendHost({ t: 'bd', ...spec, q })) {
+        pendingBuilds.delete(q);
+        destroyBuild(b, false);
+        return;
+      }
+    }
   } else {
     b = createBuild(spec, allocateBuildId(), net.myId || 'me');
     if (b && isOnlineHost()) broadcast({ t: 'bo', id: b.id, ...spec, by: net.myId });
@@ -257,7 +280,7 @@ function confirmEdit() {
     return;
   }
   if (edit.mask !== b.mask && canEdit(b) && editBuild(b, edit.mask)) {
-    if (isClient()) net.hostConn?.open && net.hostConn.send({ t: 'be', i: b.id, m: edit.mask });
+    if (isClient()) sendHost({ t: 'be', i: b.id, m: edit.mask });
     else if (isOnlineHost()) broadcast({ t: 'be', i: b.id, m: edit.mask });
     playTone(520, 0.06, 0.08, 'triangle');
   }
@@ -307,8 +330,9 @@ function receiveBuild(msg) {
   const spec = { k: msg.k, x: msg.x, z: msg.z, y: msg.y, d: msg.d };
   if (!validSpec(spec) || !(msg.id >= 1e6)) return;
   if (msg.by === net.myId && msg.q) {
-    const mine = [...builds.values()].find((b) => b.temp === msg.q);
-    if (mine) {
+    const mine = pendingBuilds.get(msg.q);
+    pendingBuilds.delete(msg.q);
+    if (mine && !mine.broken) {
       builds.delete(mine.id);
       mine.id = msg.id;
       mine.temp = 0;

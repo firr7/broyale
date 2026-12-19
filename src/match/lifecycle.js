@@ -17,8 +17,9 @@ import { input } from '../input/state.js';
 import { ui } from '../ui/dom.js';
 import { tryLock, updatePhase, syncHud } from '../ui/hud.js';
 import { planBusRoute } from './drop.js';
-import { clearDrops, spawnFloorLoot } from '../gameplay/loot.js';
+import { clearDrops, spawnFloorLoot, sendFloorLoot } from '../gameplay/loot.js';
 import { setInventoryOpen } from '../gameplay/inventory.js';
+import { resetPlacement } from '../building/controls.js';
 import { pieceView } from '../building/actions.js';
 import { setBotWeapon } from '../ai/loot.js';
 import { clearMarkers, setMapOpen } from '../ui/map.js';
@@ -40,6 +41,8 @@ function startMatch(netStart = null) {
   const friends = !guest && isParty(match.mode) && net.role === 'host'
     ? squad.members.filter((m) => m.friend && net.conns.get(m.id) && net.conns.get(m.id).open) : [];
   net.online = guest || friends.length > 0;
+  net.round = guest ? netStart.round : net.round + 1;
+  net.received = net.sequence = net.skipped = 0;
   resetFeedback();
   player.place = null;
   player.killer = '';
@@ -48,7 +51,7 @@ function startMatch(netStart = null) {
   clearRemotes();
   match.state = 'bus';
   match.time = 0;
-  match.busTime = 0;
+  match.busTime = match.confirmedBusTime = 0;
   match.resultSet = false;
   input.fireHeld = false;
   input.aimHeld = false;
@@ -56,9 +59,11 @@ function startMatch(netStart = null) {
   resetDestruction(); // every wall and tree back up, no builds
   player.mats = 0;
   player.build = null;
+  resetPlacement();
   pieceView.piece = null;
-  pieceView.until = 0;
-  spawnFloorLoot();
+  pieceView.aimed = null;
+  pieceView.scanAt = pieceView.until = 0;
+  if (!guest) spawnFloorLoot();
   setInventoryOpen(false);
   ui['use-progress'].classList.add('hidden');
   if (guest) {
@@ -105,6 +110,9 @@ function startMatch(netStart = null) {
       bot.team = bot.mate ? 0 : match.mode === 'squad' ? 1 + Math.floor((index - mates.length) / SQUAD_MAX) : 1 + index;
     }
     bot.netTarget = null;
+    bot.netFlags = 0;
+    bot.frozen = false;
+    bot.animDt = 0;
     bot.status = 'bus';
     bot.health = 100;
     // like you, bots land with no shield and just a pickaxe, then loot chests for weapons, heals and shields
@@ -136,7 +144,7 @@ function startMatch(netStart = null) {
       if (versus ? index >= rivals.length : index >= bots.length + 1 - humans) { bot.status = 'dead'; bot.dropAt = Infinity; }
     });
   }
-  chests.forEach((chest) => { chest.opened = false; updateChestInstances(chest); });
+  chests.forEach((chest) => { chest.pending = chest.opened = false; updateChestInstances(chest); });
   resetStorm();
   clearMarkers();
   setMapOpen(false, false);
@@ -171,6 +179,7 @@ function startMatch(netStart = null) {
       bots: bots.map((bot) => [bot.team, bot.mate ? 1 : 0, bot.name, bot.colorIndex ?? -1, bot.mateIndex]),
       players,
     });
+    sendFloorLoot();
   }
   buildSquadHud();
   syncHud();

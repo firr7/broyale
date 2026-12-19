@@ -14,7 +14,7 @@ const joinStatus = (text, kind = '') => {
 };
 
 /* ---------- networking state ---------- */
-const NET_VERSION = 'skyfall-net-19';
+const NET_VERSION = 'skyfall-net-20';
 const urlParams = new URLSearchParams(location.search);
 const netSupported = typeof window.RTCPeerConnection === 'function' && !urlParams.has('offline');
 const peerOptions = () => {
@@ -33,6 +33,7 @@ const net = {
   role: 'host', // 'host' (also when alone/offline) or 'client'
   peer: null, conns: new Map(), hostConn: null, myId: '', status: 'off', retries: 0,
   lobby: null, joinCode: '', joinTimer: 0,
+  round: 0, sequence: 0, received: 0, skipped: 0,
   online: false, remote: new Map(), fx: [], sendClock: 0,
   heard: new Map(), lastHeard: 0, hitsSent: 0, hitsApplied: 0, beats: 0,
 };

@@ -1,3 +1,6 @@
+import { cleanItem } from './lootRules.js';
+import { isClient, isOnlineHost, net } from '../network/session.js';
+import { broadcast, sendHost } from '../network/transport.js';
 import { slotStats } from '../config/arsenal.js';
 import { findChest } from '../world/chestSearch.js';
 import * as THREE from 'three';
@@ -21,6 +24,27 @@ import { houseLocal } from '../world/floors.js';
 
 /* ---- loot lying on the ground: chest loot, floor loot, swapped and dropped items, ammo boxes ---- */
 const drops = [];
+const dropById = new Map();
+let nextDropId = 1;
+let initialLoot = false;
+const describeDrop = ({ id, item, x, y, z, vx, vy, vz, flying }) =>
+  flying ? [id, item, x, y, z, vx, vy, vz] : [id, item, x, y, z];
+
+// Spawn the floor once on the host. Keep each batch below PeerJS's JSON limit.
+function sendFloorLoot() {
+  for (let i = 0; i < drops.length; i += 32) {
+    broadcast({ t: 'loot', rows: drops.slice(i, i + 32).map(describeDrop) });
+  }
+}
+function receiveDrops(rows) {
+  if (!Array.isArray(rows) || rows.length > 32) return;
+  for (const row of rows) {
+    if (!Array.isArray(row) || (row.length !== 5 && row.length !== 8)) continue;
+    const [id, item, x, y, z] = row;
+    if (!Number.isSafeInteger(id) || id < 1 || dropById.has(id) || !row.slice(2).every(Number.isFinite)) continue;
+    dropItem(item, { x, y, z }, 0, false, null, row);
+  }
+}
 const dropRingGeometry = new THREE.RingGeometry(0.5, 0.78, 28).rotateX(-Math.PI / 2);
 const dropBeamGeometry = new THREE.CylinderGeometry(0.06, 0.32, 3.2, 10, 1, true).translate(0, 1.6, 0);
 const dropMaterials = {};
@@ -48,8 +72,14 @@ function ammoModel(type) {
  * Put an item on the ground near `at`. item = { name, ammo } (weapon), { name, count } (heal/shield)
  * or { ammoType, amount } (ammo box). With `fling` it pops out in an arc (chest loot) towards `toward`.
  */
-function dropItem(item, at, spread = 1.4, fling = false, toward = null) {
+function dropItem(raw, at, spread = 1.4, fling = false, toward = null, replica = null) {
+  const item = cleanItem(raw);
   if (!item) return null;
+  if (isClient() && !replica) {
+    // Only the leader assigns IDs, including swaps and items discarded from Tab.
+    sendHost({ t: 'discard', item, x: at.x, y: at.y, z: at.z });
+    return null;
+  }
   const info = item.ammoType ? null : slotStats(item);
   const kind = item.ammoType ? 'ammo' : info.consumable ? 'item' : 'weapon';
   let angle = Math.random() * TAU;
@@ -67,8 +97,14 @@ function dropItem(item, at, spread = 1.4, fling = false, toward = null) {
     group.add(new THREE.Mesh(dropBeamGeometry, dropMaterial(info.rarity, 0.3)));
   }
   scene.add(group);
-  const drop = { item: { ...item }, kind, group, model, x: tx, y: 0, z: tz, vx: 0, vy: 0, vz: 0, flying: false, spin: Math.random() * TAU };
-  if (fling) {
+  const drop = { id: replica ? replica[0] : nextDropId++, item, kind, group, model, x: tx, y: 0, z: tz, vx: 0, vy: 0, vz: 0, flying: false, spin: Math.random() * TAU };
+  if (replica) {
+    drop.y = at.y;
+    if (replica.length === 8) {
+      [drop.vx, drop.vy, drop.vz] = replica.slice(5);
+      drop.flying = true;
+    }
+  } else if (fling) {
     // pop out of the chest and land ~spread metres away
     const T = 0.65;
     drop.x = at.x; drop.z = at.z; drop.y = at.y + 1.3;
@@ -76,18 +112,42 @@ function dropItem(item, at, spread = 1.4, fling = false, toward = null) {
     drop.flying = true;
   } else drop.y = groundAt(tx, tz, at.y + 1);
   group.position.set(drop.x, drop.y, drop.z);
+  drop.landed = !drop.flying;
   drops.push(drop);
-  if (drops.length > 220) removeDrop(drops.find((d) => d.kind === 'ammo') || drops[0]);
+  dropById.set(drop.id, drop);
+  if (!replica && !initialLoot && isOnlineHost()) broadcast({ t: 'loot', rows: [describeDrop(drop)] });
+  if (!replica && drops.length > 220) removeDrop(drops.find((d) => d.kind === 'ammo') || drops[0]);
   return drop;
 }
-function removeDrop(drop) {
-  const i = drops.indexOf(drop);
-  if (i < 0) return;
+function removeDrop(drop, winner = '') {
+  if (!drop || dropById.get(drop.id) !== drop) return;
+  dropById.delete(drop.id);
   scene.remove(drop.group);
-  drops.splice(i, 1);
+  drops.splice(drops.indexOf(drop), 1);
+  if (!initialLoot && isOnlineHost()) broadcast({ t: 'taken', id: drop.id, winner });
 }
 function clearDrops() {
-  while (drops.length) removeDrop(drops[drops.length - 1]);
+  for (const drop of drops) scene.remove(drop.group);
+  drops.length = 0;
+  dropById.clear();
+  nextDropId = 1;
+}
+function requestDrop(drop) {
+  if (drop.pending || !net.hostConn?.open) return;
+  drop.pending = true;
+  sendHost({ t: 'take', id: drop.id });
+}
+function collectAmmo(drop) {
+  if (dropById.get(drop.id) !== drop) return;
+  player.pools[drop.item.ammoType] += drop.item.amount;
+  showToast(`+${drop.item.amount} ${AMMO_NAMES[drop.item.ammoType]} AMMO`);
+  playTone(480, 0.05, 0.05, 'triangle');
+  removeDrop(drop);
+  syncHud();
+}
+function landDrop(drop, x, y, z) {
+  Object.assign(drop, { flying: false, landed: true, x, y, z });
+  drop.group.position.set(x, y, z);
 }
 function updateDrops(dt) {
   const cx = camera.position.x, cz = camera.position.z;
@@ -99,7 +159,13 @@ function updateDrops(dt) {
       drop.z += drop.vz * dt;
       drop.y += drop.vy * dt;
       const ground = groundAt(drop.x, drop.z, drop.y + 0.6);
-      if (drop.vy < 0 && drop.y <= ground) { drop.y = ground; drop.flying = false; }
+      if (drop.vy < 0 && drop.y <= ground) {
+        drop.y = ground;
+        drop.flying = false;
+        // Variable frame times change the endpoint of the arc. Replicate it once.
+        if (!isClient()) drop.landed = true;
+        if (isOnlineHost()) broadcast({ t: 'land', id: drop.id, x: drop.x, y: drop.y, z: drop.z });
+      }
       drop.group.position.set(drop.x, drop.y, drop.z);
     }
     const visible = Math.abs(drop.x - cx) < 95 && Math.abs(drop.z - cz) < 95;
@@ -110,13 +176,10 @@ function updateDrops(dt) {
       if (drop.kind !== 'ammo') drop.model.position.y = 0.6 + Math.sin(match.time * 2.4 + drop.x) * 0.08;
     }
     // ammo is picked up just by walking over it
-    if (drop.kind === 'ammo' && !drop.flying && match.state === 'ground' && player.alive
+    if (drop.kind === 'ammo' && !drop.flying && drop.landed && match.state === 'ground' && player.alive
       && Math.abs(drop.x - player.pos.x) < 1.9 && Math.abs(drop.z - player.pos.z) < 1.9 && Math.abs(drop.y - player.pos.y) < 2.5) {
-      player.pools[drop.item.ammoType] += drop.item.amount;
-      showToast(`+${drop.item.amount} ${AMMO_NAMES[drop.item.ammoType]} AMMO`);
-      playTone(480, 0.05, 0.05, 'triangle');
-      removeDrop(drop);
-      syncHud();
+      if (isClient()) requestDrop(drop);
+      else collectAmmo(drop);
     }
   }
 }
@@ -146,7 +209,9 @@ function nearestDrop() {
   let best = null, bestScore = Infinity;
   const spot = crosshairGroundSpot();
   for (const drop of drops) {
-    if (drop.kind === 'ammo' || drop.flying || Math.abs(drop.y - player.pos.y) > 2.5) continue;
+    if (drop.kind === 'ammo' || drop.flying || drop.pending || !drop.landed
+      || Math.abs(drop.y - player.pos.y) > 2.5 || Math.abs(drop.x - player.pos.x) > 2.8
+      || Math.abs(drop.z - player.pos.z) > 2.8) continue;
     const d = Math.hypot(drop.x - player.pos.x, drop.z - player.pos.z);
     if (d > 2.8) continue;
     // things behind you only win if there's nothing in front (or you look right at them)
@@ -164,6 +229,10 @@ function frontOfPlayer() {
 
 /** Floor loot inside buildings, like in Fortnite (spawned fresh for every match). */
 function spawnFloorLoot() {
+  initialLoot = true;
+  try { populateFloor(); } finally { initialLoot = false; }
+}
+function populateFloor() {
   for (const house of houses) {
     if (islandAt(house.x, house.z) !== matchIsland || Math.random() > 0.6) continue;
     // in tall buildings: on any floor, in the room (not on the stairs)
@@ -180,27 +249,35 @@ function spawnFloorLoot() {
 }
 
 function markChestOpened(chest) {
+  chest.pending = false;
   chest.opened = true;
   updateChestInstances(chest);
 }
 
-function openChest(chest) {
-  markChestOpened(chest);
+function notifyChest() {
   playTone(660, 0.12, 0.1, 'triangle');
-  // like Fortnite: the loot pops out onto the floor in front of you; pick it up with E (ammo by walking over it)
-  for (const item of rollChest()) {
-    dropItem(item, chest.position, rand(1.7, 2.5), true, player.pos);
-    const info = slotStats(item);
-    if (!info.consumable) dropItem({ ammoType: info.ammo, amount: AMMO_AMOUNT[info.ammo] }, chest.position, rand(1.4, 2.1), true, player.pos);
-  }
-  const extra = ['light', 'medium', 'shells'][Math.floor(Math.random() * 3)];
-  dropItem({ ammoType: extra, amount: Math.round(AMMO_AMOUNT[extra] * 0.6) }, chest.position, rand(1.4, 2.1), true, player.pos);
   showToast('CHEST OPENED · PRESS E TO PICK UP');
   syncHud();
+}
+function openChest(chest, opener = null) {
+  if (chest.opened || isClient()) return;
+  markChestOpened(chest);
+  const toward = opener?.pos || player.pos;
+  // like Fortnite: the loot pops out onto the floor in front of you; pick it up with E (ammo by walking over it)
+  for (const item of rollChest()) {
+    dropItem(item, chest.position, rand(1.7, 2.5), true, toward);
+    const info = slotStats(item);
+    if (!info.consumable) dropItem({ ammoType: info.ammo, amount: AMMO_AMOUNT[info.ammo] }, chest.position, rand(1.4, 2.1), true, toward);
+  }
+  const extra = ['light', 'medium', 'shells'][Math.floor(Math.random() * 3)];
+  dropItem({ ammoType: extra, amount: Math.round(AMMO_AMOUNT[extra] * 0.6) }, chest.position, rand(1.4, 2.1), true, toward);
+  if (!opener) notifyChest();
+  if (isOnlineHost()) broadcast({ t: 'chestOpen', i: chest.index, by: opener?.id || net.myId });
 }
 
 function nearestChest() {
   return findChest(chestGrid, player.pos, 4, (chest) => Math.abs(player.pos.y - chest.position.y) <= 2.6);
 }
 
+export { dropById, requestDrop, collectAmmo, landDrop, notifyChest, receiveDrops, sendFloorLoot };
 export { drops, dropItem, removeDrop, clearDrops, updateDrops, nearestDrop, frontOfPlayer, spawnFloorLoot, markChestOpened, openChest, nearestChest };
