@@ -104,3 +104,20 @@ test('Rays pass through doors, windows and arches and respect mirrored cuts', ()
     assert.ok(!blocked(cut, sign * G/3, 4) && blocked(cut, -sign * G/3, 4));
   }
 });
+
+test('Both arch frames end horizontally at the free edge and match their collision profile', () => {
+  for (const sign of [-1, 1]) {
+    const mask = sign < 0 ? 27 : 54;
+    const frame = editedShapes('wall', mask)[1].attributes.position;
+    const edge = sign * G / 2;
+    const end = tileBoxes('wall', mask).find(b => b.min.x === edge || b.max.x === edge);
+    assert.ok(end.max.x - end.min.x >= 0.3);
+    for (const x of [end.min.x, end.max.x]) {
+      let bottom = Infinity;
+      for (let i = 0; i < frame.count; i++) {
+        if (Math.abs(frame.getX(i) - x) < 1e-5) bottom = Math.min(bottom, frame.getY(i));
+      }
+      close(bottom, end.min.y);
+    }
+  }
+});

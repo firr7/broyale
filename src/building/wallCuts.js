@@ -13,6 +13,8 @@ function outline(cut) {
       const t = i / 12;
       points.push([-x + t * span, 2 * H / 3 + 0.3 - 0.94 * (2 * t - 1) ** 2]);
     }
+    // Level the free end before mirroring so the trim meets the outer edge at 90°.
+    points[0][1] = points[1][1];
     points.push([-x + span, 0], [x, 0], [x, H], [-x, H]);
   } else {
     points = [[-x, 0], [x, 0], [x, H]];
