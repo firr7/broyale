@@ -41,7 +41,7 @@ Il progetto mantiene una scena e una partita attiva per scheda. I moduli condivi
 
 ## Piccone a due mani
 
-Il modello 3D originale resta in `art/models/`. Il gioco allunga il manico del modello incorporato al momento della creazione. Per regolare la lunghezza usa `PICK_STRETCH` in `src/config/pickaxe.js`. Per modificare la traiettoria o la distanza fra le mani usa le pose `PICK_SWINGS` in `src/character/pickaxe.js`. La mano destra rimane vicino alla base e la sinistra scorre lungo il manico. Ogni personaggio conserva il lato del proprio ultimo colpo.
+Il modello 3D originale resta in `art/models/`. Il gioco allunga il manico del modello incorporato al momento della creazione. Per regolare la lunghezza usa `PICK_STRETCH` in `src/config/pickaxe.js`. Per modificare la traiettoria o la distanza fra le mani usa le pose `PICK_SWINGS` in `src/character/pickaxe.js`. Come su Fortnite l'impugnatura è da destrorso: la mano sinistra tiene la base del manico e la destra scorre più in alto (`pick.R` è la presa della sinistra, `pick.sep` la distanza della destra). A riposo il piccone è basso, all'altezza della vita, con il manico quasi orizzontale davanti al corpo e la testa verso destra. Ogni personaggio conserva il lato del proprio ultimo colpo.
 
 La logica dei danni resta separata in `src/combat/weapons.js`. Le animazioni di giocatore, bot e avversari remoti usano la stessa funzione. L’integrazione mantiene il formato dei messaggi di rete. La cache offline passa a `skyfall-v50` perché entrambe le versioni di partenza utilizzavano la 49.
 

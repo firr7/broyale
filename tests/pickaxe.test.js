@@ -29,7 +29,7 @@ test('Pickaxe swings alternate independently for each character, even during hel
   assert.ok(bot.pose(0.18).twist < 0);
   player.pose(-1);
   assert.ok(player.pose(0.18).twist < 0);
-  assert.equal(player.pose(-1).sep, 0.25); // (hands at rest: right one by the hip, left one just above it)
+  assert.equal(player.pose(-1).sep, 0.3); // (at rest the right hand is 0.3 up the handle from the left one)
 });
 
 test('The shaft stays aligned with both grips throughout swings and locomotion', () => {

@@ -338,8 +338,9 @@ function animateCharacter(char, dt, o) {
   const grips = weaponGrips[(WEAPONS[o.weapon] || WEAPONS.SIDEARM).model] || weaponGrips.pistol;
   if (melee) {
     // The upper hand slides independently along the shaft as the swing progresses.
-    gripTargetR.copy(pick.R).applyMatrix4(rig.aimPivot.matrix);
-    gripTargetL.copy(pick.R).addScaledVector(pick.U, pick.sep).applyMatrix4(rig.aimPivot.matrix);
+    // right-handed, like Fortnite: the left hand at the end of the handle, the right one further up
+    gripTargetL.copy(pick.R).applyMatrix4(rig.aimPivot.matrix);
+    gripTargetR.copy(pick.R).addScaledVector(pick.U, pick.sep).applyMatrix4(rig.aimPivot.matrix);
   } else {
     placeGrip(rig, grips.r, gripTargetR);
     if (grips.l) placeGrip(rig, grips.l, gripTargetL);
