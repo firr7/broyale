@@ -40,7 +40,7 @@ function animate() {
 /** One step of the game; `render` is false for the background ticks below. */
 let lastFrameAt = 0;
 const perfStats = { on: false, frames: 0, logic: 0, render: 0, worst: 0 };
-let lastShadowAt = -1e9;
+let lastShadowAt = -1e9, nextMapAt = 0;
 function frame(render) {
   lastFrameAt = performance.now();
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -91,8 +91,13 @@ function frame(render) {
     if (player.reloading) setText(ui['ammo-count'], 'RELOADING…');
     else if (ui['ammo-count']._text === 'RELOADING…') syncHud();
     updateStormHud();
-    drawMap();
-    if (input.mapOpen) renderMap(fullMapCtx, FULL_MAP, true);
+    // HUD maps are independent of input and physics. Skip hidden frames and
+    // avoid repainting both canvases when only one can be seen.
+    if (render && (lastFrameAt >= nextMapAt || match.time <= dt)) {
+      if (input.mapOpen) renderMap(fullMapCtx, FULL_MAP, true);
+      else drawMap();
+      nextMapAt = lastFrameAt + 1000 / 30;
+    }
   }
   updateNetwork(dt);
   updateEffects(dt);

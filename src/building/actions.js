@@ -7,6 +7,7 @@ import { builds, destroyBuild, buildNeighbors, settleBuilds } from './structures
 import { tintBuild } from './geometry.js';
 import { bushGrid } from '../world/nature.js';
 import { clamp, rand } from '../core/math.js';
+import { MATS_MAX, MATS_PER_DAMAGE } from '../config/building.js';
 import { WEAPONS } from '../config/items.js';
 import { spawnImpact } from '../graphics/effects.js';
 import { player } from '../match/player.js';
@@ -15,8 +16,8 @@ import { ui, setText, setStyle } from '../ui/dom.js';
 import { screenCenter, eyeHeight } from '../combat/aim.js';
 import { occluderHit } from '../physics/sight.js';
 import { spawnDamageNumber } from '../ui/damage.js';
-import { net, isClient, isOnlineHost, r2 } from '../network/session.js';
-import { broadcast } from '../network/transport.js';
+import { isClient, isOnlineHost, r2 } from '../network/session.js';
+import { broadcast, sendHost } from '../network/transport.js';
 
 const tmpC = new THREE.Vector3();
 
@@ -53,14 +54,29 @@ function setPieceHealth(p, hp) {
   if (p.build) destroyBuild(p);
   else breakPiece(p);
 }
+/** Award only the HP actually removed. The host resolves competing swings. */
+export function gainMaterials(dealt) {
+  const gain = Math.min(MATS_MAX - player.mats, Math.round(dealt * MATS_PER_DAMAGE));
+  if (gain <= 0) return;
+  player.mats += gain;
+  const el = ui['mats-count'].parentElement;
+  el.dataset.gain = `+${gain}`;
+  el.classList.remove('gain');
+  void el.offsetWidth;
+  el.classList.add('gain');
+}
 /** Someone here (you, or a bot on the host) hits a piece: online, the host keeps the score. */
 function hitPiece(p, amount, point = null, mine = false) {
   if (!p || p.broken || !(amount > 0)) return false;
   const before = p.hp;
-  const broke = applyPieceDamage(p, amount);
-  if (isClient()) net.hostConn?.open && net.hostConn.send({ t: 'pk', i: p.id, d: r2(amount) });
-  else if (isOnlineHost()) broadcast({ t: 'ph', i: p.id, hp: r2(p.hp) });
+  // Only a confirmed break may remove a collider. A guessed break used
+  // to be irreversible on the guest when a previous HP update was in flight.
+  const broke = !isClient() && applyPieceDamage(p, amount);
+  if (isClient()) {
+    if (p.temp || !sendHost({ t: 'pk', i: p.id, d: r2(amount), harvest: mine && !p.build })) return false;
+  } else if (isOnlineHost()) broadcast({ t: 'ph', i: p.id, hp: r2(p.hp) });
   if (mine) {
+    if (!isClient() && !p.build) gainMaterials(Math.min(before, amount));
     pieceView.piece = p;
     pieceView.until = match.time + 2.5;
     if (point) spawnDamageNumber(point, amount, 'struct');

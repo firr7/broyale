@@ -5,7 +5,9 @@ import { player } from '../match/player.js';
 import { match } from '../match/session.js';
 import { input } from '../input/state.js';
 import { tryLock, showToast, syncHud } from '../ui/hud.js';
-import { dropItem, removeDrop, frontOfPlayer } from './loot.js';
+import { isClient } from '../network/session.js';
+import { cleanItem, validStack } from './lootRules.js';
+import { dropById, requestDrop, dropItem, removeDrop, frontOfPlayer } from './loot.js';
 import { inventory, invEl, invSlotsEl, invBinEl, renderInventory } from '../ui/inventory.js';
 import { cancelUse } from './cancelUse.js';
 import { setMapOpen } from '../ui/map.js';
@@ -68,6 +70,7 @@ function giveWeapon(name, ammo = 0, loaded = null, rarity) {
 }
 /** Stack heals / shields into the inventory. Returns how many didn't fit. */
 function giveItem(name, count) {
+  if (!validStack(name, count)) return count;
   const info = WEAPONS[name];
   let left = count;
   for (const slot of player.slots) {
@@ -88,13 +91,29 @@ function giveItem(name, count) {
   return left;
 }
 
-function pickUpDrop(drop) {
-  const { item } = drop;
+function pickUpDrop(drop, granted = false) {
+  if (!drop || dropById.get(drop.id) !== drop) return;
+  const item = cleanItem(drop.item);
+  if (!item || item.ammoType) return;
+  if (isClient() && !granted) {
+    if (player.active < 0 && !player.slots.some(slot => !slot || (slot.name === item.name
+      && (item.ammo != null || slot.count < WEAPONS[item.name].stack)))) {
+      showToast('INVENTORY FULL · HOLD A SLOT TO SWAP IT');
+      return;
+    }
+    requestDrop(drop);
+    return;
+  }
+  // With latency, the active slot or available space may have changed.
+  const full = () => {
+    if (granted) { removeDrop(drop); dropItem(item, player.pos, 0); }
+    showToast('INVENTORY FULL · HOLD A SLOT TO SWAP IT');
+  };
   const info = slotStats(item);
   if (info.consumable) {
     const left = giveItem(item.name, item.count);
     if (left === item.count) {
-      if (player.active < 0) { showToast('INVENTORY FULL · HOLD A SLOT TO SWAP IT'); return; }
+      if (player.active < 0) { full(); return; }
       const old = player.slots[player.active];
       player.slots[player.active] = { name: item.name, count: item.count };
       removeDrop(drop);
@@ -105,12 +124,12 @@ function pickUpDrop(drop) {
       showToast(`SWAPPED ${old.name} FOR ${item.name}`);
     } else {
       showToast(`+${item.count - left} ${item.name}`);
-      if (left > 0) drop.item.count = left;
-      else removeDrop(drop);
+      removeDrop(drop);
+      if (left > 0) dropItem({ name: item.name, count: left }, drop, 0);
     }
   } else {
     const result = giveWeapon(item.name, 0, item.ammo, item.rarity);
-    if (result.full) { showToast('INVENTORY FULL · HOLD A SLOT TO SWAP IT'); return; }
+    if (result.full) { full(); return; }
     removeDrop(drop);
     if (result.upgraded) showToast(`UPGRADED · ${info.rarity.toUpperCase()} ${item.name}`);
     else if (result.duplicate) showToast(`${item.name} ALREADY OWNED · +${item.ammo} ${AMMO_NAMES[info.ammo]} AMMO`);

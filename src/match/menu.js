@@ -11,7 +11,7 @@ import { setInventoryOpen } from '../gameplay/inventory.js';
 import { clearMarkers, setMapOpen } from '../ui/map.js';
 import { mateTagEls } from '../ui/squad.js';
 import { net } from '../network/session.js';
-import { broadcast } from '../network/transport.js';
+import { broadcast, sendHost } from '../network/transport.js';
 import { renderLobby } from '../network/lobby.js';
 import { clearRemotes } from '../network/sync.js';
 import { closePause } from '../ui/options.js';
@@ -21,7 +21,7 @@ function toMenu() {
   if (net.online) {
     const inMatch = match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate';
     if (inMatch && net.role === 'host') broadcast({ t: 'end', won: false, place: 0, cause: 'leader-left' });
-    if (inMatch && net.role === 'client' && net.hostConn && net.hostConn.open) net.hostConn.send({ t: 'quit' });
+    if (inMatch && net.role === 'client') sendHost({ t: 'quit' });
   }
   net.online = false;
   clearRemotes();

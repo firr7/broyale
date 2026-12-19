@@ -1,3 +1,4 @@
+import { sendHost } from '../network/transport.js';
 import { indicateHit, shieldBreak } from '../ui/damage.js';
 import { setCharacterVisible } from '../character/avatar.js';
 import { playTone } from '../engine/audio.js';
@@ -43,7 +44,7 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
     if (by) {
       const killer = net.remote.get(by);
       player.killer = killer ? killer.name : '';
-      if (isClient()) net.hostConn?.open && net.hostConn.send({ t: 'died', by });
+      if (isClient()) sendHost({ t: 'died', by });
       else creditElimination(by, net.myId);
     }
     cancelUse();
@@ -55,6 +56,7 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
 }
 
 function killBot(bot, byPlayer = false) {
+  if (bot.status === 'dead') return;
   bot.status = 'dead';
   dropBotLoot(bot);
   if (bot.mate && match.state !== 'menu') showToast(`${bot.name} WAS ELIMINATED`);

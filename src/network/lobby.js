@@ -1,8 +1,9 @@
+import { PICKAXE_PIECE_DAMAGE } from '../config/building.js';
 import { locations } from '../config/locations.js';
 import { $ } from '../ui/query.js';
-import { BUILD_COST, MATS_MAX } from '../config/building.js';
-import { builds, allocateBuildId, validSpec, createBuild, editBuild, destroyBuild } from '../building/structures.js';
-import { chests } from '../world/chests.js';
+import { builds, allocateBuildId, validSpec, createBuild, editBuild } from '../building/structures.js';
+import { layoutId } from '../world/layoutId.js';
+import { handleLootRequest, receiveLoot } from './loot.js';
 import { MATCH_PLAYERS, SQUAD_MAX } from '../config/modes.js';
 import { bots } from '../match/actors.js';
 import { player } from '../match/player.js';
@@ -10,9 +11,8 @@ import { match, isParty, partyMax } from '../match/session.js';
 import { showToast, syncHud } from '../ui/hud.js';
 import { startMatch } from '../match/lifecycle.js';
 import { finishMatch } from '../match/result.js';
-import { markChestOpened, openChest } from '../gameplay/loot.js';
-import { pieceById, applyPieceDamage, setPieceHealth } from '../building/actions.js';
-import { editAllowed, receiveBuild } from '../building/controls.js';
+import { pieceById, applyPieceDamage, setPieceHealth, gainMaterials } from '../building/actions.js';
+import { editAllowed, receiveBuild, rejectBuild } from '../building/controls.js';
 import { damagePlayer, damageBot } from '../combat/damage.js';
 import { squadColors } from '../ui/dom.js';
 import { MATE_NAMES, saveName, cleanName, squad, makeCode, joinStatus, NET_VERSION, netSupported, peerOptions, peerIdFor, net, loadPeer, r2 } from './session.js';
@@ -45,6 +45,7 @@ function leaveNetwork() {
   clearTimeout(net.joinTimer);
   for (const conn of net.conns.values()) { try { conn.close(); } catch { /* ignore */ } }
   net.conns.clear();
+  net.heard.clear();
   if (net.hostConn) { try { net.hostConn.close(); } catch { /* ignore */ } }
   net.hostConn = null;
   if (net.peer) { try { net.peer.destroy(); } catch { /* ignore */ } }
@@ -93,17 +94,19 @@ function broadcastLobby() {
 
 function acceptConnection(conn) {
   conn.on('data', (message) => hostReceive(conn, message));
-  conn.on('close', () => hostDrop(conn.peer));
-  conn.on('error', () => hostDrop(conn.peer));
+  const dropped = () => { if (net.conns.get(conn.peer) === conn) hostDrop(conn.peer); };
+  conn.on('close', dropped);
+  conn.on('error', dropped);
 }
 
 function hostReceive(conn, msg) {
   if (!msg || typeof msg !== 'object') return;
   const id = conn.peer;
-  net.heard.set(id, performance.now());
   if (msg.t === 'hello') {
+    if (net.conns.has(id)) { if (net.conns.get(id) !== conn) conn.close(); return; }
     const reject = (reason) => { conn.send({ t: 'reject', reason }); setTimeout(() => conn.close(), 300); };
     if (msg.v !== NET_VERSION) return reject('version');
+    if (msg.map !== layoutId()) return reject('map');
     if (match.state !== 'menu' && match.state !== 'result') return reject('in-match');
     if (squad.members.length >= partyMax()) {
       // make room by dropping an AI player, if there is one
@@ -111,6 +114,7 @@ function hostReceive(conn, msg) {
       if (ai < 0) return reject('full');
       squad.members.splice(ai, 1);
     }
+    net.heard.set(id, performance.now());
     net.conns.set(id, conn);
     const name = cleanName(msg.name) || 'FRIEND';
     squad.members.push({ friend: true, id, name });
@@ -119,19 +123,23 @@ function hostReceive(conn, msg) {
     broadcastLobby();
     return;
   }
-  if (!net.conns.has(id)) return;
+  if (net.conns.get(id) !== conn) return;
+  net.heard.set(id, performance.now());
+  if (msg.t === 'ping') return;
+  const remote = net.remote.get(id);
+  if (msg.t !== 'name' && (!net.online || msg.round !== net.round || !remote || remote.left || match.resultSet)) return;
   const member = squad.members.find((m) => m.id === id);
   switch (msg.t) {
     case 'name':
       if (member) { member.name = cleanName(msg.name) || 'FRIEND'; renderLobby(); broadcastLobby(); }
       break;
     case 'p':
-      receivePlayerState(msg.s, msg.fx, id);
+      receivePlayerState(msg.s, msg.fx, id, msg.seq);
       break;
     case 'hit': {
       if (!Number.isInteger(msg.b)) break;
       const bot = bots[msg.b];
-      if (!bot || bot.status !== 'alive' || bot.mate || !(msg.d > 0) || msg.d > 200) break;
+      if (!bot || bot.status !== 'alive' || bot.mate || !Number.isFinite(msg.d) || msg.d <= 0 || msg.d > 200) break;
       net.hitsApplied++;
       const rec = net.remote.get(id);
       if (damageBot(bot, msg.d, false, rec ? rec.pos : null)) sendTo(id, { t: 'elim' });
@@ -139,7 +147,7 @@ function hostReceive(conn, msg) {
     }
     case 'pvp': {
       // versus: a guest hit another human (maybe you)
-      if (match.mode !== 'versus' || typeof msg.to !== 'string' || !(msg.d > 0) || msg.d > 200) break;
+      if (match.mode !== 'versus' || typeof msg.to !== 'string' || !Number.isFinite(msg.d) || msg.d <= 0 || msg.d > 200) break;
       if (msg.to === net.myId) { if (match.state === 'ground' || match.state === 'gliding') damagePlayer(msg.d, 'player', id); }
       else if (net.remote.get(msg.to)?.alive) sendTo(msg.to, { t: 'dmg', a: msg.d, src: 'player', by: id });
       break;
@@ -149,10 +157,14 @@ function hostReceive(conn, msg) {
       break;
     case 'pk': {
       // a guest hit a piece of the map or a build
-      if (!Number.isInteger(msg.i) || !(msg.d > 0) || match.state === 'menu') break;
+      if (!Number.isInteger(msg.i) || !Number.isFinite(msg.d) || msg.d <= 0 || match.state === 'menu') break;
       const p = pieceById(msg.i);
       if (!p || p.broken) break;
-      applyPieceDamage(p, Math.min(msg.d, 300)); // (no single hit does more)
+      const before = p.hp;
+      applyPieceDamage(p, Math.min(msg.d, 300));
+      if (msg.harvest && !p.build && msg.d === PICKAXE_PIECE_DAMAGE) {
+        sendTo(id, { t: 'harvest', dealt: before - p.hp });
+      }
       broadcast({ t: 'ph', i: p.id, hp: r2(p.hp) });
       break;
     }
@@ -172,15 +184,11 @@ function hostReceive(conn, msg) {
       else sendTo(id, { t: 'bx', q: msg.q });
       break;
     }
-    case 'chest': {
-      if (!Number.isInteger(msg.i)) break;
-      const chest = chests[msg.i];
-      if (!chest || chest.opened) break;
-      markChestOpened(chest);
-      sendTo(id, { t: 'chestOk', i: msg.i });
-      broadcast({ t: 'chestOpen', i: msg.i }, id);
+    case 'chest':
+    case 'take':
+    case 'discard':
+      handleLootRequest(remote, msg);
       break;
-    }
     case 'quit': {
       const rec = net.remote.get(id);
       if (rec) { rec.alive = false; rec.left = true; rec.status = 'away'; }
@@ -193,6 +201,7 @@ function hostReceive(conn, msg) {
 function hostDrop(id) {
   if (!net.conns.has(id)) return;
   net.conns.delete(id);
+  net.heard.delete(id);
   const member = squad.members.find((m) => m.id === id);
   squad.members = squad.members.filter((m) => m.id !== id);
   const rec = net.remote.get(id);
@@ -235,7 +244,7 @@ async function joinSquad() {
     net.myId = id;
     const conn = peer.connect(peerIdFor(code), { reliable: true, serialization: 'json' });
     net.hostConn = conn;
-    conn.on('open', () => conn.send({ t: 'hello', v: NET_VERSION, name: squad.members[0].name }));
+    conn.on('open', () => conn.send({ t: 'hello', v: NET_VERSION, map: layoutId(), name: squad.members[0].name }));
     // only the current connection counts: messages still in flight after you were kicked or left are dropped
     const current = () => net.hostConn === conn && net.role === 'client';
     conn.on('data', (msg) => { if (current()) clientReceive(msg); });
@@ -252,15 +261,14 @@ async function joinSquad() {
   }, 15000);
 }
 
-const MATCH_MESSAGES = new Set(['s', 'dmg', 'feed', 'elim', 'chestOk', 'chestOpen', 'end', 'ph', 'bo', 'bx', 'be']);
+const LOBBY_MESSAGES = new Set(['reject', 'kick', 'lobby', 'start', 'ping']);
 function clientReceive(msg) {
   if (!msg || typeof msg !== 'object') return;
   net.lastHeard = performance.now();
-  // left the match early (back in the lobby): the rest of that match is no longer yours
-  if (MATCH_MESSAGES.has(msg.t) && !net.online) return;
+  if (!LOBBY_MESSAGES.has(msg.t) && (!net.online || msg.round !== net.round || match.resultSet)) return;
   switch (msg.t) {
     case 'reject':
-      failJoin({ full: 'That lobby is full.', 'in-match': 'That squad is in a match right now. Try again when it ends.', version: 'Your friend is running a different version of the game. Both of you should reload the page.' }[msg.reason] || "Couldn't join that squad.");
+      failJoin({ map: 'Your maps differ. Both players should reload the game before joining.', full: 'That lobby is full.', 'in-match': 'That squad is in a match right now. Try again when it ends.', version: 'Your friend is running a different version of the game. Both of you should reload the page.' }[msg.reason] || "Couldn't join that squad.");
       break;
     case 'kick':
       failJoin('The squad leader removed you from the squad.');
@@ -275,13 +283,13 @@ function clientReceive(msg) {
       renderLobby();
       break;
     case 'start':
-      startMatch(msg);
+      if (Number.isSafeInteger(msg.round) && msg.round > 0 && (!net.online || msg.round > net.round)) startMatch(msg);
       break;
     case 's':
-      if (Array.isArray(msg.st) && Array.isArray(msg.b) && Array.isArray(msg.p) && Array.isArray(msg.fx)) applySnapshot(msg);
+      if (Array.isArray(msg.st) && typeof msg.b === 'string' && Array.isArray(msg.p) && Array.isArray(msg.fx)) applySnapshot(msg);
       break;
     case 'dmg':
-      if (!(msg.a > 0) || msg.a > 300) break;
+      if (!Number.isFinite(msg.a) || msg.a <= 0 || msg.a > 300) break;
       if (match.state === 'ground' || match.state === 'gliding') damagePlayer(msg.a, msg.src || 'bot', msg.by || '', typeof msg.n === 'string' ? msg.n.slice(0, 14) : '', Number.isFinite(msg.x) && Number.isFinite(msg.z) ? msg : null);
       break;
     case 'feed':
@@ -292,11 +300,19 @@ function clientReceive(msg) {
       showToast('ELIMINATION CONFIRMED');
       syncHud();
       break;
-    case 'chestOk':
-      if (Number.isInteger(msg.i) && chests[msg.i]) { chests[msg.i].pending = false; openChest(chests[msg.i]); }
-      break;
+    case 'loot':
+    case 'land':
+    case 'retry':
+    case 'taken':
+    case 'chestWait':
     case 'chestOpen':
-      if (Number.isInteger(msg.i) && chests[msg.i]) markChestOpened(chests[msg.i]);
+      receiveLoot(msg);
+      break;
+    case 'harvest':
+      if (Number.isFinite(msg.dealt) && msg.dealt > 0 && msg.dealt <= PICKAXE_PIECE_DAMAGE) {
+        gainMaterials(msg.dealt);
+        syncHud();
+      }
       break;
     case 'ph':
       // a piece's health, as the host has it (0: it broke)
@@ -310,14 +326,9 @@ function clientReceive(msg) {
       if (b) editBuild(b, msg.m);
       break;
     }
-    case 'bx': {
-      // the host said no to a build of ours (someone got that spot first): take it down, materials back
-      const mine = [...builds.values()].find((b) => b.temp === msg.q);
-      if (mine) destroyBuild(mine, false);
-      player.mats = Math.min(MATS_MAX, player.mats + BUILD_COST);
-      syncHud();
+    case 'bx':
+      rejectBuild(msg.q);
       break;
-    }
     case 'end':
       finishMatch(msg.won, msg.cause ?? player.deathCause ?? '', msg.place);
       break;
@@ -329,6 +340,7 @@ function clientLost() {
   if (net.role !== 'client') return;
   const inMatch = match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate';
   if (inMatch) finishMatch(false, 'leader-left');
+  net.online = false;
   failJoin(inMatch ? 'The squad leader left, so the match ended.' : 'Lost the connection to the squad.');
 }
 
@@ -438,6 +450,7 @@ function renderLobby() {
           sendTo(member.id, { t: 'kick' });
           // off the list right away (so the new lobby isn't sent to them), closed once the kick has gone out
           net.conns.delete(member.id);
+          net.heard.delete(member.id);
           setTimeout(() => { try { conn?.close(); } catch { /* already closed */ } }, 300);
         }
         squad.members = squad.members.filter((m) => m !== member);

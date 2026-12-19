@@ -10,7 +10,9 @@ import { TAU } from '../core/math.js';
 import { stdMat } from '../graphics/materials.js';
 
 function makeVillages() {
-  const sizes = [{ w: 24, d: 18 }, { w: 21, d: 16 }, { w: 18, d: 15 }, { w: 22, d: 17 }];
+  // Pin the original Chromium layout. A random sort comparator consumed a
+  // browser-dependent number of draws, shifting every subsequent district.
+  const castleLots = [{ w: 24, d: 18 }, { w: 22, d: 17 }, { w: 18, d: 15 }, { w: 21, d: 16 }];
   for (const place of locations) {
     const theme = THEMES[place.theme];
     place.padX = place.x;
@@ -20,8 +22,7 @@ function makeVillages() {
       // the castle keeps its gates (on the axes) clear by putting its houses on the diagonals
       const offset = Math.PI / 4;
       place.offset = offset;
-      const order = [...sizes].sort(() => random() - 0.5);
-      order.forEach((size, k) => {
+      castleLots.forEach((size, k) => {
         const a = offset + k * (Math.PI / 2);
         const r = 26 + size.d / 2 - 7 + random() * 2;
         const x = place.x + Math.cos(a) * r, z = place.z + Math.sin(a) * r;
