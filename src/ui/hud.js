@@ -9,6 +9,7 @@ import { match } from '../match/session.js';
 import { input } from '../input/state.js';
 import { ui, hotbarSlots, setText, itemIcon, setHTML } from './dom.js';
 import { inventory, renderInventory } from './inventory.js';
+import { editName, gridSize } from '../building/patterns.js';
 import { edit } from '../building/editState.js';
 import { net } from '../network/session.js';
 
@@ -42,6 +43,23 @@ function countAlive() {
   for (const bot of bots) if (bot.status !== 'dead') n++;
   return n;
 }
+const editTips = {
+  wall: 'Window · middle tile   Door · bottom pair   Arch · bottom 2×2',
+  floor: 'Remove a corner, two adjacent quarters or three quarters',
+  ramp: 'Remove one or two full lanes along the slope',
+};
+let guideType, guideMask;
+export function syncEditGuide() {
+  const { type } = edit.b;
+  if (guideType === type && guideMask === edit.mask) return;
+  guideType = type;
+  guideMask = edit.mask;
+  const name = editName(type, edit.mask), n = gridSize(type);
+  setText(ui['edit-pattern'], `${n}×${n}  ·  ${name || 'INVALID PATTERN'}`);
+  setText(ui['edit-tip'], editTips[type]);
+  ui['edit-guide'].classList.toggle('invalid', !name);
+}
+
 function syncHud() {
   const weapon = WEAPONS[player.weapon];
   ui['health-bar'].style.width = `${player.health}%`;
@@ -53,8 +71,10 @@ function syncHud() {
     : weapon.consumable ? (player.using ? `${weapon.label}…` : `×${activeSlot().count} · CLICK TO USE · ${weapon.kind === 'shield' ? `+${weapon.amount} SHIELD` : `+${weapon.amount} HP`}${weapon.cap < 100 ? ` (MAX ${weapon.cap})` : ''}`)
       : player.reloading ? 'RELOADING…' : `${player.ammo} / ${player.reserve} ${AMMO_NAMES[weapon.ammo]}`);
   setText(ui['weapon-name'], edit.b ? `EDIT · ${edit.b.label}` : player.build ? `BUILD · ${BUILD_LABELS[player.build]}` : player.weapon);
-  if (edit.b) setText(ui['ammo-count'], !matchMedia('(pointer: fine)').matches ? 'TAP TILES · OK TO CONFIRM' : 'CLICK TILES · G CONFIRM · RIGHT CLICK RESET');
-  else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · CLICK TO PLACE`);
+  if (edit.b) {
+    syncEditGuide();
+    setText(ui['ammo-count'], !matchMedia('(pointer: fine)').matches ? 'FIRE · OK' : 'G CONFIRM · RIGHT CLICK RESET');
+  } else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · CLICK TO PLACE`);
   setHTML(ui['weapon-glyph'], itemIcon(weapon));
   setText(ui['mats-count'], String(player.mats));
   ui['mats-count'].parentElement.classList.toggle('low', player.mats < BUILD_COST);

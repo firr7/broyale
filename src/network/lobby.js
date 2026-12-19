@@ -1,7 +1,7 @@
 import { locations } from '../config/locations.js';
 import { $ } from '../ui/query.js';
 import { BUILD_COST, MATS_MAX } from '../config/building.js';
-import { builds, allocateBuildId, validSpec, validMask, createBuild, editBuild, destroyBuild } from '../building/structures.js';
+import { builds, allocateBuildId, validSpec, createBuild, editBuild, destroyBuild } from '../building/structures.js';
 import { chests } from '../world/chests.js';
 import { MATCH_PLAYERS, SQUAD_MAX } from '../config/modes.js';
 import { bots } from '../match/actors.js';
@@ -159,7 +159,7 @@ function hostReceive(conn, msg) {
     case 'be': {
       // a guest edits a build (in Versus only their own)
       const b = builds.get(msg.i);
-      if (!b || !validMask(msg.m) || match.state === 'menu' || !editAllowed(b, id)) break;
+      if (!b || match.state === 'menu' || !editAllowed(b, id)) break;
       if (editBuild(b, msg.m)) broadcast({ t: 'be', i: b.id, m: msg.m });
       break;
     }
@@ -307,7 +307,7 @@ function clientReceive(msg) {
       break;
     case 'be': {
       const b = builds.get(msg.i);
-      if (b && validMask(msg.m)) editBuild(b, msg.m);
+      if (b) editBuild(b, msg.m);
       break;
     }
     case 'bx': {

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { addBoxCollider, removeCollider } from '../physics/colliders.js';
-import { BUILD_G, BUILD_H, BUILD_HP, RAMP_STEP, BUILD_LIMIT, ALL_TILES, BUILD_KINDS, BUILD_LABELS, RAMP_TURN, DIRS } from '../config/building.js';
-import { tileGone, buildSet, addToSet, removeFromSet, BUILD_BOX, tileBoxes, RAMP_SLAB } from './geometry.js';
+import { BUILD_G, BUILD_H, BUILD_HP, RAMP_STEP, BUILD_LIMIT, RAMP_L, BUILD_KINDS, BUILD_LABELS, RAMP_TURN, DIRS } from '../config/building.js';
+import { buildSet, addToSet, removeFromSet } from './geometry.js';
+import { BUILD_BOX, tileBoxes, RAMP_SLAB } from './shapes.js';
+import { validMask } from './patterns.js';
 import { shadowDirtyNear } from './shadows.js';
 import { mapGround } from '../world/floors.js';
 import { clamp, rand } from '../core/math.js';
@@ -36,30 +38,40 @@ function buildFrame(spec) {
   return m;
 }
 const validSpec = (spec) => spec && Number.isInteger(spec.k) && spec.k >= 0 && spec.k < 3 && Number.isInteger(spec.x) && Number.isInteger(spec.z)
-  && Math.abs(spec.x) < 2000 && Math.abs(spec.z) < 2000 && Number.isFinite(spec.y) && Math.abs(spec.y) < 1000 // (the Versus isle is 2.6 km out) && Number.isInteger(spec.d) && spec.d >= 0 && spec.d < 4;
-const validMask = (m) => Number.isInteger(m) && m >= 0 && m < ALL_TILES;
+  && Math.abs(spec.x) < 2000 && Math.abs(spec.z) < 2000 && Number.isFinite(spec.y) && Math.abs(spec.y) < 1000
+  && Number.isInteger(spec.d) && spec.d >= 0 && spec.d < [2, 1, 4][spec.k];
 
-/**
- * What a piece is made of for walking and bumping, worked out once per edit: the tiles left (floors and ramps:
- * u along x / the climb 0..G, v across −G/2..G/2) and, for walls, the solid runs of each column.
- */
+/** Derive movement from the same local boxes as bullets and line of sight.
+ * Merge vertically adjacent wall cells so their internal edges aren't ledges. */
 function buildParts(b) {
-  const G = BUILD_G, H = BUILD_H, t = G / 3, m = b.mask;
   b.tiles = [];
   b.runs = [];
+  if (!b.mask) return;
   if (b.type === 'wall') {
-    for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) {
-        if (tileGone(m, i, j)) continue;
-        let k = j;
-        while (k + 1 < 3 && !tileGone(m, i, k + 1)) k++;
-        b.runs.push({ a1: -G / 2 + i * t, a2: -G / 2 + (i + 1) * t, y1: b.y0 + (j * H) / 3, y2: b.y0 + ((k + 1) * H) / 3 });
-        j = k;
+    const columns = new Map();
+    for (const { min, max } of tileBoxes(b.type, b.mask)) {
+      const prev = columns.get(min.x);
+      if (prev && prev.y2 === b.y0 + min.y) prev.y2 = b.y0 + max.y;
+      else {
+        const run = { a1: min.x, a2: max.x, y1: b.y0 + min.y, y2: b.y0 + max.y };
+        b.runs.push(run);
+        columns.set(min.x, run);
       }
     }
   } else {
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) if (!tileGone(m, i, j)) b.tiles.push({ u1: i * t, u2: (i + 1) * t, v1: -G / 2 + j * t, v2: -G / 2 + (j + 1) * t });
+    const scale = b.type === 'ramp' ? BUILD_G / RAMP_L : 1;
+    for (const { min, max } of tileBoxes(b.type, b.mask)) {
+      b.tiles.push({ u1: min.x * scale + BUILD_G / 2, u2: max.x * scale + BUILD_G / 2, v1: min.z, v2: max.z });
+    }
   }
+}
+
+function onTile(b, u, v, margin = 0) {
+  if (!b.mask) return true;
+  for (const t of b.tiles) {
+    if (u >= t.u1 - margin && u <= t.u2 + margin && v >= t.v1 - margin && v <= t.v2 + margin) return true;
+  }
+  return false;
 }
 function buildColliders(b) {
   const G = BUILD_G, H = BUILD_H, spec = b.spec;
@@ -77,7 +89,7 @@ function buildColliders(b) {
   } else if (b.type === 'floor') {
     // (heads don't poke through)
     if (!b.mask) b.colliders.push(addBoxCollider(b.cx, b.cz, 0, G / 2, G / 2, spec.y - 0.9, spec.y - 0.5));
-    else for (const t of b.tiles) b.colliders.push(addBoxCollider(b.cx - G / 2 + (t.u1 + t.u2) / 2, b.cz + (t.v1 + t.v2) / 2, 0, G / 6, G / 6, spec.y - 0.9, spec.y - 0.5));
+    else for (const t of b.tiles) b.colliders.push(addBoxCollider(b.cx - G / 2 + (t.u1 + t.u2) / 2, b.cz + (t.v1 + t.v2) / 2, 0, (t.u2 - t.u1) / 2, (t.v2 - t.v1) / 2, spec.y - 0.9, spec.y - 0.5));
   }
 }
 function markNear(b, add) {
@@ -91,13 +103,14 @@ function markNear(b, add) {
 
 /** Put a piece up (everyone does this for every piece; ids come from whoever hosts the match). */
 function createBuild(spec, id, owner = '', mask = 0) {
+  if (!validSpec(spec) || !validMask(BUILD_KINDS[spec.k], mask)) return null;
   const key = buildKey(spec);
   if (buildKeys.has(key) || builds.size >= BUILD_LIMIT) return null;
   const kind = BUILD_KINDS[spec.k], G = BUILD_G;
   const matrix = buildFrame(spec);
   const b = {
     id, build: true, kind: 'BUILD', type: kind, label: BUILD_LABELS[kind], spec, key, owner, hp: BUILD_HP, maxHp: BUILD_HP, broken: false,
-    matrix, y0: spec.y, colliders: [], set: null, slot: -1, mask: validMask(mask) ? mask : 0, born: match.time,
+    matrix, y0: spec.y, colliders: [], set: null, slot: -1, mask, born: match.time,
   };
   // for ray tests: the piece's frame (a ramp's slab frame) and its inverse, and its world box
   const test = kind === 'ramp' ? matrix.clone().multiply(RAMP_SLAB) : matrix;
@@ -128,7 +141,7 @@ function createBuild(spec, id, owner = '', mask = 0) {
 }
 /** Edit a piece: the tiles in the mask are knocked out (0: whole again). */
 function editBuild(b, mask) {
-  if (!builds.has(b.id) || b.mask === mask || !validMask(mask)) return false;
+  if (!builds.has(b.id) || b.mask === mask || !validMask(b.type, mask)) return false;
   removeFromSet(b);
   b.mask = mask;
   buildParts(b);
@@ -250,12 +263,7 @@ function buildGround(x, z, fromY) {
         if (Math.abs(dx) > G / 2 + 0.35 || Math.abs(dz) > G / 2 + 0.35) continue; // (feet on the edge still count)
         let u, v;
         if (b.type === 'floor') { u = dx + G / 2; v = dz; } else { u = dx * b.ux + dz * b.uz + G / 2; v = -dx * b.uz + dz * b.ux; }
-        if (b.mask) {
-          // only over the tiles left (a little past their edges still counts)
-          let on = false;
-          for (const t of b.tiles) if (u >= t.u1 - 0.35 && u <= t.u2 + 0.35 && v >= t.v1 - 0.35 && v <= t.v2 + 0.35) { on = true; break; }
-          if (!on) continue;
-        }
+        if (!onTile(b, u, v, 0.35)) continue;
         let y, tol = 0.7;
         if (b.type === 'floor') y = b.y0;
         else {
@@ -275,7 +283,8 @@ function rampUnder(x, z, y) {
   for (const b of list) {
     if (b.type !== 'ramp') continue;
     const u = clamp((x - b.cx) * b.ux + (z - b.cz) * b.uz + G / 2, 0, G);
-    if (Math.abs(b.y0 + (BUILD_H * u) / G - y) < 0.5) return b;
+    const v = -(x - b.cx) * b.uz + (z - b.cz) * b.ux;
+    if (onTile(b, u, v, 0.35) && Math.abs(b.y0 + (BUILD_H * u) / G - y) < 0.5) return b;
   }
   return null;
 }
@@ -399,4 +408,4 @@ function regroundBuilds(box) {
   settleBuilds(near);
 }
 
-export { builds, buildKeys, buildCols, colKey, buildsNear, allocateBuildId, buildKey, buildFrame, validSpec, validMask, createBuild, editBuild, destroyBuild, clearBuilds, buildOcc, _bRay, _bPoint, rayBuild, buildRayHit, buildGround, rampUnder, resolveRamps, buildNeighbors, collapseQueue, queueCollapse, settleBuilds, regroundBuilds };
+export { builds, buildKeys, buildCols, colKey, buildsNear, allocateBuildId, buildKey, buildFrame, validSpec, createBuild, editBuild, destroyBuild, clearBuilds, buildOcc, _bRay, _bPoint, rayBuild, buildRayHit, buildGround, rampUnder, resolveRamps, buildNeighbors, collapseQueue, queueCollapse, settleBuilds, regroundBuilds };

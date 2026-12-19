@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
-import { BUILD_G, BUILD_H, BUILD_COST, MATS_MAX, BUILD_LIMIT, ALL_TILES, BUILD_KINDS, DIRS } from '../config/building.js';
+import { BUILD_G, BUILD_H, BUILD_COST, MATS_MAX, BUILD_LIMIT, BUILD_KINDS, DIRS } from '../config/building.js';
 import { builds, buildKeys, buildCols, colKey, allocateBuildId, buildKey, buildFrame, validSpec, createBuild, editBuild, destroyBuild, _bRay, _bPoint, buildRayHit, rampUnder } from './structures.js';
-import { buildGeo, tileSpan, BUILD_BOX, tileBoxes } from './geometry.js';
+import { buildGeo, EDIT_SURFACE, tileIndex, tileBoxes } from './shapes.js';
+import { validMask } from './patterns.js';
 import { clamp } from '../core/math.js';
 import { cancelReload, playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
 import { input } from '../input/state.js';
-import { showToast, syncHud } from '../ui/hud.js';
+import { showToast, syncHud, syncEditGuide } from '../ui/hud.js';
 import { cancelUse } from '../gameplay/cancelUse.js';
 import { screenCenter, eyeHeight } from '../combat/aim.js';
 import { edit } from './editState.js';
@@ -29,15 +30,7 @@ for (const kind of BUILD_KINDS) {
   const group = new THREE.Group();
   const [panel, frame] = buildGeo[kind];
   group.add(new THREE.Mesh(panel, ghostMat), new THREE.Mesh(frame, ghostMat));
-  const outline = new THREE.Box3().setFromBufferAttribute(panel.attributes.position);
-  const size = outline.getSize(new THREE.Vector3()), mid = outline.getCenter(new THREE.Vector3());
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z)), ghostEdgeMat);
-  edges.position.copy(mid);
-  if (kind === 'ramp') { // (the ramp's outline is its tilted slab)
-    edges.geometry = new THREE.EdgesGeometry(new THREE.BoxGeometry(Math.hypot(BUILD_G, BUILD_H), 0.3, BUILD_G - 0.2));
-    edges.position.set(0, BUILD_H / 2 - 0.15, 0);
-    edges.rotation.z = Math.atan2(BUILD_H, BUILD_G);
-  }
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(panel), ghostEdgeMat);
   group.add(edges);
   group.visible = false;
   group.matrixAutoUpdate = false;
@@ -92,7 +85,7 @@ function buildPlanAt(kind, px, pz, feet, dir, pitch = 0) {
     // in front of you; over your head if you look up, under your feet if you look down
     if (up) spec = { k: 1, x: ix, z: iz, y: level + H, d: 0 };
     else if (down) spec = { k: 1, x: ix, z: iz, y: level, d: 0 };
-    else spec = { k: 1, x: ix + dx, z: iz + dz, y: level, d: 0 };
+    else spec = { k: 1, x: ix + dx, z: iz + dz, y: climbing ? on.y0 + H : level, d: 0 };
   } else if (climbing) spec = { k: 2, x: on.spec.x + dx, z: on.spec.z + dz, y: on.y0 + H, d: dir }; // the next one up
   else {
     // in your own cell when you're near its back edge (you walk straight onto it) or when a wall of yours stands
@@ -171,9 +164,7 @@ function liftOntoRamp(pos, b) {
   pos.y = y;
   return true;
 }
-/** Online: the host's answer to a build (yours or anyone's). */
-
-/* ---------- editing builds: a 3×3 grid on the piece, click (or drag) the tiles to knock out, G to confirm ---------- */
+/* ---------- editing builds ---------- */
 
 const editOverlays = {};
 const editColors = { keep: new THREE.Color('#59b8ff'), gone: new THREE.Color('#ff5a5a') };
@@ -187,7 +178,7 @@ function editOverlay(type) {
   for (const box of tileBoxes(type, 0)) {
     const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
     // a little inside the tile in its plane, a little proud of the piece across it
-    if (type === 'wall') { size.x -= 0.16; size.y -= 0.16; size.z = 0.62; } else { size.x -= 0.16; size.z -= 0.16; size.y = 0.62; mid.y = type === 'floor' ? -0.12 : -0.15; }
+    if (type === 'wall') { size.x -= 0.16; size.y -= 0.16; size.z = 0.62; } else { size.x -= 0.16; size.z -= 0.16; size.y = 0.62; mid.y = type === 'floor' ? -0.12 : -0.06; }
     const mat = new THREE.MeshBasicMaterial({ color: editColors.keep, transparent: true, opacity: 0.22, depthWrite: false });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat);
     mesh.position.copy(mid);
@@ -202,12 +193,13 @@ function editOverlay(type) {
   return (editOverlays[type] = group);
 }
 const myOwnerId = () => net.myId || 'me';
-/** The square the edit grid covers (a bit thicker than the piece, so aiming at it from close by still finds it). */
-const editHoverBox = Object.fromEntries(BUILD_KINDS.map((k) => {
-  const box = BUILD_BOX[k].clone();
-  if (k === 'wall') { box.min.z -= 0.4; box.max.z += 0.4; } else { box.min.y -= 0.4; box.max.y += 0.4; }
-  return [k, box];
-}));
+// Pick on the surface, even over a hole. A thick box shifts the tile
+// under the crosshair when looking across a floor at a shallow angle.
+const editPlanes = {
+  wall: new THREE.Plane(new THREE.Vector3(0, 0, 1), -EDIT_SURFACE.wall),
+  floor: new THREE.Plane(new THREE.Vector3(0, 1, 0), -EDIT_SURFACE.floor),
+  ramp: new THREE.Plane(new THREE.Vector3(0, 1, 0), -EDIT_SURFACE.ramp),
+};
 /** Your builds (online: your squad's; in Versus only your own). */
 const canEdit = (b) => !!b && builds.has(b.id) && !b.temp && editAllowed(b, myOwnerId());
 /** Who may edit a build: in Versus only whoever built it; in a squad game the squad's (yours, your friends', your AI teammates'), not the enemy bots'. */
@@ -259,9 +251,12 @@ function closeEdit() {
 function confirmEdit() {
   const b = edit.b;
   if (!b) return;
-  if (edit.mask === ALL_TILES) { showToast('KEEP AT LEAST ONE TILE'); playTone(150, 0.05, 0.05, 'square'); return; }
-  if (edit.mask !== b.mask && builds.has(b.id)) {
-    editBuild(b, edit.mask);
+  if (!validMask(b.type, edit.mask)) {
+    showToast('INVALID PATTERN · ADJUST THE RED TILES');
+    playTone(150, 0.05, 0.05, 'square');
+    return;
+  }
+  if (edit.mask !== b.mask && canEdit(b) && editBuild(b, edit.mask)) {
     if (isClient()) net.hostConn?.open && net.hostConn.send({ t: 'be', i: b.id, m: edit.mask });
     else if (isOnlineHost()) broadcast({ t: 'be', i: b.id, m: edit.mask });
     playTone(520, 0.06, 0.08, 'triangle');
@@ -288,16 +283,15 @@ function updateEdit() {
   // which tile the crosshair is on (where the ray meets the piece's square, in its own plane: no gaps between tiles)
   edit.hover = -1;
   _bRay.copy(aimRay(14).ray).applyMatrix4(b.inv);
-  const box = editHoverBox[b.type];
-  if (_bRay.intersectBox(box, _bPoint) && _bRay.origin.distanceTo(_bPoint) < 14) {
-    const { a0, A, b0, B } = tileSpan(b.type), along = b.type === 'wall' ? _bPoint.y : _bPoint.z;
-    const i = clamp(Math.floor(((_bPoint.x - a0) / A) * 3), 0, 2), j = clamp(Math.floor(((along - b0) / B) * 3), 0, 2);
-    edit.hover = j * 3 + i;
+  if (_bRay.intersectPlane(editPlanes[b.type], _bPoint)) {
+    const index = tileIndex(b.type, _bPoint);
+    if (index >= 0 && _bPoint.applyMatrix4(b.test).distanceTo(editRay.ray.origin) <= editRay.far) edit.hover = index;
   }
   if (!input.fireHeld) edit.dragTo = null;
   else if (edit.dragTo !== null && edit.hover >= 0) edit.mask = edit.dragTo ? edit.mask | (1 << edit.hover) : edit.mask & ~(1 << edit.hover);
   // right click: everything back
-  if (input.aimHeld && !edit.aimWas) edit.mask = 0;
+  if (input.aimHeld && !edit.aimWas) { edit.mask = 0; edit.dragTo = null; }
+  syncEditGuide();
   edit.aimWas = input.aimHeld;
   for (const mesh of overlay.tiles) {
     const gone = (edit.mask >> mesh.tile) & 1, hover = mesh.tile === edit.hover;

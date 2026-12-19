@@ -5,7 +5,7 @@ for (const id of ['menu', 'hud', 'toast', 'phase-label', 'phase-subtitle', 'bus-
   'shield-bar', 'shield-value', 'elimination-count', 'ammo-count', 'weapon-name', 'weapon-glyph', 'use-progress', 'use-label', 'use-bar', 'use-time', 'players-alive', 'map-location', 'damage-numbers',
   'interact-prompt', 'crosshair', 'damage-flash', 'result-screen', 'result-title', 'result-copy', 'result-place', 'touch-controls', 'map-canvas', 'reload-bar',
   'map-overlay', 'map-full', 'map-clear', 'map-close', 'waypoints', 'hotbar', 'crouch-tag', 'squad-hud', 'mate-tags', 'storm-phase', 'storm-label', 'storm-time', 'storm-progress', 'storm-detail', 'storm-overlay', 'storm-warning', 'storm-panel',
-  'mats-count', 'build-bar', 'piece-hp', 'piece-name', 'piece-bar', 'piece-value']) {
+  'edit-guide', 'edit-pattern', 'edit-tip', 'mats-count', 'build-bar', 'piece-hp', 'piece-name', 'piece-bar', 'piece-value']) {
   ui[id] = document.getElementById(id);
 }
 const mapCtx = ui['map-canvas'].getContext('2d');
