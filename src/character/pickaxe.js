@@ -5,7 +5,7 @@ import { PICK_GRIP_Y } from '../config/pickaxe.js';
 /*
  * The pickaxe in both hands (aim pivot space, the character looking down +z, its left on +x): R where the right hand
  * holds the handle (near its end), U the way the handle points (to the head), P the way the pick points, sep how far
- * up the handle the left hand is; twist / lean turn and bend the chest. At rest it's held across the body; a swing
+ * up the handle the left hand is; twist / lean turn and bend the chest. At rest it's held upright on the right (head by the right shoulder); a swing
  * (s 0 → 1 in 0.5 s) winds up over one shoulder, chops down through the front (the hit, s ≈ 0.3), follows through
  * low on the other side and comes back. Every pose keeps both hands within reach of their shoulders (an arm is
  * 0.74 long; the poses stay under 0.71) — out of reach, a hand would let go of the handle.
@@ -14,7 +14,8 @@ import { PICK_GRIP_Y } from '../config/pickaxe.js';
 const pick = { R: new THREE.Vector3(), U: new THREE.Vector3(), P: new THREE.Vector3(), sep: 0.5, twist: 0, lean: 0 };
 const _pickX = new THREE.Vector3(), _pickM = new THREE.Matrix4(), _pickA = new THREE.Vector3(), _pickB = new THREE.Vector3();
 // [s, right hand x y z, handle x y z, hands apart, chest turn, lean]; 1 = from the right shoulder, -1 = from the left
-// (at rest: right hand (-0.15, -0.4, 0.3), handle towards (0.55, 0.55, 0.55), hands 0.4 apart: head up on the left)
+// (at rest, like Fortnite: right hand by the right hip, left hand just above it, handle up and a little out to the
+// right: the head up by the right side of the head. Both hands stay within reach in every pose and on the way to it.)
 const PICK_SWINGS = {
   1: [
     [0.18, -0.22, 0.22, 0.25, -0.35, 0.7, -0.6, 0.2, -0.42, -0.08], // wound up over the right shoulder
@@ -38,8 +39,8 @@ for (const side of [1, -1]) {
 const PICK_EASE = [smooth01, (t) => Math.pow(t, 1.7), (t) => 1 - (1 - t) * (1 - t), smooth01, smooth01];
 function pickaxePose(s, side, sprint, bob, sway, swap) {
   // at rest (running bobs it a little; sprinting holds it lower and more forward; switching to it brings it up)
-  const rx = -0.15 + sway * 0.5, ry = -0.4 - 0.03 * sprint + bob - swap * 0.45, rz = 0.3;
-  const ux = 0.55, uy = 0.55 - 0.08 * sprint, uz = 0.55 + 0.08 * sprint, restSep = 0.4 - 0.06 * sprint;
+  const rx = -0.2 + sway * 0.5, ry = -0.3 - 0.03 * sprint + bob - swap * 0.45, rz = 0.25;
+  const ux = -0.4, uy = 0.9 - 0.08 * sprint, uz = 0.2 + 0.08 * sprint, restSep = 0.25 - 0.04 * sprint;
   pick.R.set(rx, ry, rz);
   pick.U.set(ux, uy, uz).normalize();
   pick.sep = restSep;
