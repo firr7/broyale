@@ -145,7 +145,9 @@ try {
     wire.delay = 75;
     wire.loss = 4;
     __game.god();
-    __game.land(10, -5);
+    // Keep the ammo test on the two empty Highcastle paths. The old
+    // coordinates were inside a house that can roll its own ammo.
+    __game.land(-15, -10);
   });
   await waitBoth(() => g.match.state === 'ground' && g.other().status === 'alive');
   // Check a door in local coordinates and confirm destruction on both peers.
@@ -171,10 +173,13 @@ try {
   assert.equal(await guest.evaluate(() => g.player.mats), 40);
   console.log('Door passage and confirmed wall break, no extra materials');
   // Freeze one live bot mid-drink. Losing a snapshot must never duplicate its loot.
+  // The door test can also have walked over randomly generated floor loot.
+  await waitBoth(() => g.drops.every(d => !d.pending));
+  const startingAmmo = await both(() => g.player.pools.medium);
   const before = await host.evaluate(() => {
     const bot = g.bots[0];
     bot.status = 'alive';
-    bot.pos.set(10, 17, -5);
+    bot.pos.set(-15, 17, -41);
     bot.frozen = true;
     bot.cooldown = bot.lootScan = 100;
     g.setBotWeapon(bot, 'RANGER AR', 'legendary');
@@ -210,7 +215,7 @@ try {
   const totals = await both(() => g.player.slots.reduce((sum, s) => sum + (s?.count || 0), 0));
   assert.equal(totals[0] + totals[1], 3);
   const reserves = await both(() => g.player.pools.medium);
-  assert.equal(reserves[0] + reserves[1], 30);
+  assert.equal(reserves[0] + reserves[1] - startingAmmo[0] - startingAmmo[1], 30);
   console.log('Concurrent pickup', totals, reserves);
   await guest.evaluate(() => {
     g.sendHost({ t: 'discard', item: { name: 'SMALL SHIELD', count: 999 }, ...g.player.pos });
