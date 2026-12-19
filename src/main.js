@@ -3,6 +3,9 @@ import { ITEM_ICONS } from './icons.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+// built-in models made from GLB files with tools/prep-model.mjs (originals in art/models/)
+import PICKAXE_MODEL from './models/pickaxe.js';
+import OIL_DRUM_MODEL from './models/oil-drum.js';
 // fonts are bundled with the game (work offline and in the PWA)
 import '@fontsource/anton/latin-400.css';
 import '@fontsource/barlow-condensed/latin-500.css';
@@ -192,7 +195,43 @@ const random = (() => {
 })();
 const mat = (color, roughness = 0.85) => new THREE.MeshStandardMaterial({ color, roughness });
 const flatMat = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
+/**
+ * A built-in model (see tools/prep-model.mjs): its parts as geometries with the colours baked into the vertices,
+ * each part "metal" or "matte". Decoded once; callers clone what they change.
+ */
+const decodedModels = new Map();
+function builtInModel(base64) {
+  if (decodedModels.has(base64)) return decodedModels.get(base64);
+  const text = atob(base64), bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  const dv = new DataView(bytes.buffer), pad = (n) => (4 - (n % 4)) % 4, parts = [];
+  let o = 8;
+  for (let part = 0, count = dv.getUint32(4, true); part < count; part++) {
+    const metal = dv.getUint8(o) === 1, metalness = dv.getFloat32(o + 4, true), roughness = dv.getFloat32(o + 8, true);
+    const v = dv.getUint32(o + 12, true), n = dv.getUint32(o + 16, true);
+    o += 20;
+    const position = new Float32Array(v * 3), normal = new Float32Array(v * 3), color = new Float32Array(v * 3);
+    for (let i = 0; i < v * 3; i++, o += 4) position[i] = dv.getFloat32(o, true);
+    for (let i = 0; i < v * 3; i++, o++) normal[i] = dv.getInt8(o) / 127;
+    o += pad(v * 3);
+    for (let i = 0; i < v * 3; i++, o++) { const c = dv.getUint8(o) / 255; color[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+    o += pad(v * 3);
+    const big = v > 65535, index = big ? new Uint32Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++, o += big ? 4 : 2) index[i] = big ? dv.getUint32(o, true) : dv.getUint16(o, true);
+    o += pad(n * (big ? 4 : 2));
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    parts.push({ metal, metalness, roughness, geometry });
+  }
+  decodedModels.set(base64, parts);
+  return parts;
+}
+
 const mats = {
+  drum: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.27 }), // oil drums (built-in model)
   bark: mat('#6b4c35'), rock: flatMat('#ffffff'), stone: flatMat('#8b8a7f'), sand: mat('#d4c394'),
   wood: mat('#947453'), darkWood: mat('#4d3a2c'), metal: mat('#414b43'),
   interiorWood: mat('#8a6343'), linen: mat('#e4dcc6'), pillow: mat('#f2ecdc'), rug: mat('#8a5a46'), rugTrim: mat('#d4b06a'),
@@ -275,14 +314,83 @@ function breakPiece(p) {
     it.mesh.instanceMatrix.needsUpdate = true;
   }
   if (p.onBreak) p.onBreak();
-  shadowDirtyAt = performance.now();
+  const box = pieceBounds(p);
+  shadowDirtyNear((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2);
+  // what stood on it: the rest of a house (online, the host works that out), builds
+  if (!isClient()) {
+    if (p.house) settleHouse(p.house);
+    regroundBuilds(box);
+  }
+}
+/** Where a map piece is (worked out once, from its triangles or its instances). */
+function pieceBounds(p) {
+  if (p.bounds) return p.bounds;
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  for (const r of p.ranges) {
+    const a = r.saved || r.geometry.attributes.position.array.subarray(r.start * 3, (r.start + r.count) * 3);
+    for (let i = 0; i < a.length; i += 3) box.expandByPoint(v.set(a[i], a[i + 1], a[i + 2]));
+  }
+  for (const it of p.inst) box.expandByPoint(v.setFromMatrixPosition(it.matrix)).expandByScalar(4);
+  for (const c of p.colliders) box.expandByPoint(v.set(c.x, c.y0 > -1e8 ? c.y0 : terrainY(c.x, c.z), c.z));
+  if (box.isEmpty()) box.setFromCenterAndSize(v.set(p.x || 0, p.y || 0, p.z || 0), v.clone().setScalar(2));
+  return (p.bounds = box);
+}
+/** The parts of a house or tall building that stood on what's gone come down (the host / offline decides). */
+function settleHouse(h) {
+  const S = h.storeys, out = [];
+  const gone = (p) => !p || p.broken || p.falling;
+  if (!S) {
+    // a house: the roof stays up while one of the outside walls does
+    if (h.support && h.support.walls.every(gone)) out.push([h.roofPiece, 0]);
+  } else {
+    // a storey whose four walls are all gone brings down everything above it; a floor that's gone brings down
+    // what stood on it (the next flight of stairs, the furniture, the stair housing on the roof)
+    let s0 = S.n;
+    for (let s = 0; s < S.n; s++) if (S.wallPieces[s].every(gone)) { s0 = s; break; }
+    for (let k = 1; k <= S.n; k++) {
+      const lvl = Math.max(0, k - s0);
+      if (k > s0) {
+        out.push([S.slabPieces[k], lvl]);
+        if (k < S.n) for (const w of S.wallPieces[k]) out.push([w, lvl]);
+      }
+      if (k > s0 || gone(S.slabPieces[k])) {
+        if (k < S.flights) out.push([S.flightPieces[k], lvl]);
+        for (const f of S.furniture[k] || []) out.push([f, lvl]);
+        if (k === S.n && S.bulkPiece) out.push([S.bulkPiece, lvl]);
+      }
+    }
+  }
+  for (const [p, lvl] of out) if (!gone(p)) queueCollapse(p, 0.25 + lvl * 0.18);
+}
+/** Pieces whose time to come down has come (each frame). */
+function updateCollapses() {
+  if (!collapseQueue.length) return;
+  const now = matchTime;
+  for (let i = collapseQueue.length - 1; i >= 0; i--) {
+    const { p, at } = collapseQueue[i];
+    if (at > now) continue;
+    collapseQueue.splice(i, 1);
+    if (p.build) {
+      if (!builds.has(p.id)) continue;
+      destroyBuild(p);
+    } else {
+      if (p.broken) continue;
+      const box = pieceBounds(p), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+      for (let k = 0; k < 5; k++) spawnImpact(c.clone().add(new THREE.Vector3(rand(-0.5, 0.5) * size.x, rand(-0.5, 0.5) * size.y, rand(-0.5, 0.5) * size.z)), '#cdbb93');
+      const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z);
+      if (d < 120) playTone(70, 0.22, 0.18 * (1 - d / 120), 'sawtooth');
+      breakPiece(p);
+    }
+    if (isOnlineHost()) broadcast({ t: 'ph', i: p.id, hp: 0 });
+  }
 }
 /** Every map piece back as it was, all builds gone (a new match). */
 function resetDestruction() {
   for (const p of brokenPieces) restorePiece(p);
   brokenPieces.length = 0;
-  for (const p of pieces) p.hp = p.maxHp;
+  for (const p of pieces) { p.hp = p.maxHp; p.falling = false; }
   clearBuilds();
+  shadowDirtyAt = performance.now();
 }
 /** Back as it was (a new match). */
 function restorePiece(p) {
@@ -301,7 +409,6 @@ function restorePiece(p) {
     it.mesh.instanceMatrix.addUpdateRange(it.index * 16, 16);
     it.mesh.instanceMatrix.needsUpdate = true;
   }
-  shadowDirtyAt = performance.now();
 }
 /** A tree or rock: its instances (and their matrices, to put them back) and the piece they belong to. */
 function instancePiece(p, mesh, index) {
@@ -335,11 +442,11 @@ const addBoxCollider = (x, z, angle, hx, hz, y0, y1) => addCollider({ type: 'box
 /** Push `pos` (feet position) out of any solid it overlaps. Returns true on contact. */
 function resolveCollisions(pos, radius, height = 3.4) {
   const list = collGrid.get(cellKey(Math.floor(pos.x / COLL_CELL), Math.floor(pos.z / COLL_CELL)));
-  let hit = buildCols.size ? resolveRamps(pos, radius, height) : false;
+  let hit = buildCols.size && buildsNear(pos.x, pos.z) ? resolveRamps(pos, radius, height) : false;
   if (!list) return hit;
   for (let pass = 0; pass < 2; pass++) {
     for (const c of list) {
-      if (c.dead || pos.y >= c.y1 - 0.25 || pos.y + height <= c.y0) continue;
+      if (c.dead || pos.y >= c.y1 - (c.step || 0.25) || pos.y + height <= c.y0) continue;
       const dx = pos.x - c.x, dz = pos.z - c.z;
       if (c.type === 'circle') {
         const rr = c.r + radius, d2 = dx * dx + dz * dz;
@@ -372,7 +479,8 @@ function resolveCollisions(pos, radius, height = 3.4) {
 
 /* =====================================================================
    Building (Fortnite-style): walls, floors and ramps on a grid, paid with materials that the pickaxe
-   knocks out of anything breakable. One universal material ("MATS").
+   knocks out of anything breakable. One universal material ("MATS"). Every piece is a 3×3 grid of tiles
+   that can be edited out (doors, windows, holes); a piece that loses its support comes down.
    ===================================================================== */
 const BUILD_G = 7;          // grid cell (a wall is this wide)
 const BUILD_H = 6;          // one level (a wall is this tall; a ramp climbs this much over one cell)
@@ -380,16 +488,23 @@ const BUILD_COST = 10;
 const BUILD_HP = 150;
 const MATS_MAX = 999;
 const RAMP_STEP = 1.2;      // how much higher a ramp's surface can be and still be walked onto
-const BUILD_CAP = 700;      // pieces of each kind standing at once
+const BUILD_LIMIT = 1500;   // pieces standing at once (all kinds)
+const ALL_TILES = 511;      // every tile of the 3×3 edited out (not allowed)
 const BUILD_KINDS = ['wall', 'floor', 'ramp'];
 const BUILD_LABELS = { wall: 'WALL', floor: 'FLOOR', ramp: 'RAMP' };
 const RAMP_TURN = [0, -Math.PI / 2, Math.PI, Math.PI / 2]; // ramp climbing +x, +z, -x, -z
+const RAMP_L = Math.hypot(BUILD_G, BUILD_H);
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const builds = new Map();     // id → build
 const buildKeys = new Map();  // grid slot → build
 const buildCols = new Map();  // grid cell → builds in it (walls: the cell on their +x / +z side)
+const buildNear = new Map();  // coarse cell (4×4 grid cells) → builds within a cell of it: quick "nothing here"
 const colKey = (ix, iz) => (ix + 4096) * 8192 + (iz + 4096);
+const nearKey = (ix, iz) => colKey(Math.floor(ix / 4), Math.floor(iz / 4));
+/** Any build close to (x, z)? (one map lookup; most of the island has none) */
+const buildsNear = (x, z) => buildNear.has(nearKey(Math.floor(x / BUILD_G), Math.floor(z / BUILD_G)));
 let nextBuildId = 1e6, tempBuildSeq = 0;
+const tileGone = (mask, i, j) => i < 0 || j < 0 || i > 2 || j > 2 || ((mask >> (j * 3 + i)) & 1) === 1;
 
 /** Planks for the build pieces (drawn once on a canvas). */
 function plankTexture() {
@@ -417,56 +532,187 @@ function plankTexture() {
 }
 const buildPanelMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: plankTexture(), roughness: 0.82 });
 const buildFrameMat = new THREE.MeshStandardMaterial({ color: '#7d5230', roughness: 0.8 });
-/** Shapes of the three pieces, in their own frame: the origin is the middle of the cell (or edge) at the bottom. */
+const joinGeo = (list) => mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)));
+const rampTilt = (g) => g.rotateZ(Math.atan2(BUILD_H, BUILD_G)).translate(0, BUILD_H / 2, 0);
+/** Shapes of the three whole pieces, in their own frame: the origin is the middle of the cell (or edge) at the bottom. */
 function buildShapes() {
   const G = BUILD_G, H = BUILD_H, beam = 0.34;
-  const join = (list) => mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)));
   const bx = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
   const uvScale = (g, su, sv) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); return g; };
   // wall: in the x-y plane
   const wallPanel = uvScale(bx(G - 0.2, H - 0.2, 0.28, 0, H / 2, 0), 2, 1.6);
-  const wallFrame = join([
+  const wallFrame = joinGeo([
     bx(G, beam, 0.42, 0, beam / 2, 0), bx(G, beam, 0.42, 0, H - beam / 2, 0),
     bx(beam, H, 0.42, -G / 2 + beam / 2, H / 2, 0), bx(beam, H, 0.42, G / 2 - beam / 2, H / 2, 0),
     bx(G - 0.4, 0.24, 0.36, 0, H / 2, 0),
   ]);
   // floor: you walk at y = 0 (it sticks out a few cm, so one built on flat ground still shows)
   const floorPanel = uvScale(bx(G - 0.2, 0.3, G - 0.2, 0, -0.09, 0), 2, 2);
-  const floorFrame = join([
+  const floorFrame = joinGeo([
     bx(G, 0.4, beam, 0, -0.1, -G / 2 + beam / 2), bx(G, 0.4, beam, 0, -0.1, G / 2 - beam / 2),
     bx(beam, 0.4, G, -G / 2 + beam / 2, -0.1, 0), bx(beam, 0.4, G, G / 2 - beam / 2, -0.1, 0),
   ]);
   // ramp: climbs along +x from (−G/2, 0) to (G/2, H)
-  const slope = Math.atan2(H, G), L = Math.hypot(G, H);
-  const tilt = (g) => g.rotateZ(slope).translate(0, H / 2, 0);
-  const rampPanel = tilt(uvScale(bx(L, 0.26, G - 0.2, 0, -0.15, 0), 2.4, 2));
+  const L = RAMP_L;
+  const rampPanel = rampTilt(uvScale(bx(L, 0.26, G - 0.2, 0, -0.15, 0), 2.4, 2));
   const treads = [];
   for (let i = 1; i < 7; i++) treads.push(bx(0.22, 0.12, G - 0.6, -L / 2 + (L * i) / 7, 0.02, 0));
-  const rampFrame = join([tilt(bx(L, 0.4, beam, 0, -0.18, -G / 2 + beam / 2)), tilt(bx(L, 0.4, beam, 0, -0.18, G / 2 - beam / 2)), ...treads.map(tilt)]);
+  const rampFrame = joinGeo([rampTilt(bx(L, 0.4, beam, 0, -0.18, -G / 2 + beam / 2)), rampTilt(bx(L, 0.4, beam, 0, -0.18, G / 2 - beam / 2)), ...treads.map(rampTilt)]);
   return { wall: [wallPanel, wallFrame], floor: [floorPanel, floorFrame], ramp: [rampPanel, rampFrame] };
 }
 const buildGeo = buildShapes();
-const buildMeshes = {};
-for (const kind of BUILD_KINDS) {
-  const [panel, frame] = buildGeo[kind];
-  const a = new THREE.InstancedMesh(panel, buildPanelMat, BUILD_CAP);
-  const b = new THREE.InstancedMesh(frame, buildFrameMat, BUILD_CAP);
-  for (const m of [a, b]) {
-    m.count = 0;
+/** A piece's 3×3 grid in its own 2-D plane: columns along a, rows along b (wall: x/y; floor: x/z; ramp: along the slope/across). */
+function tileSpan(type) {
+  if (type === 'wall') return { a0: -BUILD_G / 2, A: BUILD_G, b0: 0, B: BUILD_H };
+  if (type === 'floor') return { a0: -BUILD_G / 2, A: BUILD_G, b0: -BUILD_G / 2, B: BUILD_G };
+  return { a0: -RAMP_L / 2, A: RAMP_L, b0: -BUILD_G / 2, B: BUILD_G };
+}
+/** A box in a piece's tile plane ([a1,a2] × [b1,b2], thickness [c1,c2]) as geometry in its frame (a ramp's before the tilt). */
+function tileBox(type, a1, a2, b1, b2, c1, c2) {
+  const g = type === 'wall'
+    ? new THREE.BoxGeometry(a2 - a1, b2 - b1, c2 - c1).translate((a1 + a2) / 2, (b1 + b2) / 2, (c1 + c2) / 2)
+    : new THREE.BoxGeometry(a2 - a1, c2 - c1, b2 - b1).translate((a1 + a2) / 2, (c1 + c2) / 2, (b1 + b2) / 2);
+  return g.toNonIndexed();
+}
+const TILE_PANEL = { wall: [-0.14, 0.14], floor: [-0.24, 0.06], ramp: [-0.28, -0.02] };
+const TILE_FRAME = { wall: [-0.21, 0.21], floor: [-0.3, 0.1], ramp: [-0.38, 0.02] };
+/** An edited piece: the tiles left, with a beam along every edge that has no tile next to it (outline and holes). */
+function editedShapes(type, mask) {
+  const { a0, A, b0, B } = tileSpan(type), ta = A / 3, tb = B / 3, beam = 0.34;
+  const panels = [], frames = [];
+  for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < 3; i++) {
+      if (tileGone(mask, i, j)) continue;
+      const x1 = a0 + i * ta, x2 = x1 + ta, y1 = b0 + j * tb, y2 = y1 + tb;
+      panels.push(tileBox(type, x1 + (i === 0 ? 0.1 : 0), x2 - (i === 2 ? 0.1 : 0), y1 + (j === 0 ? 0.1 : 0), y2 - (j === 2 ? 0.1 : 0), ...TILE_PANEL[type]));
+      if (tileGone(mask, i - 1, j)) frames.push(tileBox(type, x1, x1 + beam, y1, y2, ...TILE_FRAME[type]));
+      if (tileGone(mask, i + 1, j)) frames.push(tileBox(type, x2 - beam, x2, y1, y2, ...TILE_FRAME[type]));
+      if (tileGone(mask, i, j - 1)) frames.push(tileBox(type, x1, x2, y1, y1 + beam, ...TILE_FRAME[type]));
+      if (tileGone(mask, i, j + 1)) frames.push(tileBox(type, x1, x2, y2 - beam, y2, ...TILE_FRAME[type]));
+      if (type === 'ramp') {
+        // the treads that cross this tile
+        for (let k = 1; k < 7; k++) {
+          const p = -RAMP_L / 2 + (RAMP_L * k) / 7;
+          if (p > x1 + 0.2 && p < x2 - 0.2) frames.push(tileBox(type, p - 0.11, p + 0.11, y1 + 0.3, y2 - 0.3, -0.04, 0.08));
+        }
+      }
+    }
+  }
+  // planks continue from tile to tile: texture coordinates from the position in the plane
+  const panel = joinGeo(panels), pos = panel.attributes.position, uv = panel.attributes.uv;
+  for (let v = 0; v < pos.count; v++) {
+    const a = pos.getX(v), b = type === 'wall' ? pos.getY(v) : pos.getZ(v);
+    uv.setXY(v, ((a - a0) / A) * (type === 'ramp' ? 2.4 : 2), ((b - b0) / B) * (type === 'wall' ? 1.6 : 2));
+  }
+  const frame = frames.length ? joinGeo(frames) : new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+  if (type === 'ramp') { rampTilt(panel); rampTilt(frame); }
+  return [panel, frame];
+}
+
+/* ---------- instanced drawing: one pair of instanced meshes per kind and edit (they grow as needed) ---------- */
+const buildSets = new Map(); // `${type}:${mask}` → { panel, frame, list, cap }
+const _buildTint = new THREE.Color();
+function buildSet(type, mask) {
+  const key = `${type}:${mask}`;
+  let set = buildSets.get(key);
+  if (set) return set;
+  const [panelGeo, frameGeo] = mask ? editedShapes(type, mask) : buildGeo[type];
+  set = { key, type, mask, panelGeo, frameGeo, list: [], cap: 0, panel: null, frame: null };
+  growSet(set, mask ? 16 : 256);
+  buildSets.set(key, set);
+  return set;
+}
+function growSet(set, cap) {
+  const old = [set.panel, set.frame];
+  set.panel = new THREE.InstancedMesh(set.panelGeo, buildPanelMat, cap);
+  set.frame = new THREE.InstancedMesh(set.frameGeo, buildFrameMat, cap);
+  set.cap = cap;
+  for (const m of [set.panel, set.frame]) {
     m.frustumCulled = false; // (instances anywhere on the island)
     m.castShadow = m.receiveShadow = true;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(m);
   }
-  a.setColorAt(0, new THREE.Color('#ffffff'));
-  buildMeshes[kind] = { panel: a, frame: b, list: [] };
+  set.panel.setColorAt(0, _buildTint.set('#ffffff'));
+  set.list.forEach((b, i) => {
+    set.panel.setMatrixAt(i, b.matrix);
+    set.frame.setMatrixAt(i, b.matrix);
+    set.panel.setColorAt(i, buildTint(b));
+  });
+  syncSet(set);
+  for (const m of old) if (m) { scene.remove(m); m.dispose(); }
 }
+function syncSet(set) {
+  const n = set.list.length;
+  for (const m of [set.panel, set.frame]) {
+    m.count = n;
+    m.visible = n > 0;
+    m.instanceMatrix.needsUpdate = true;
+  }
+  set.panel.instanceColor.needsUpdate = true;
+}
+/** Cracked look as it takes damage. */
+function buildTint(b) {
+  const f = clamp(b.hp / b.maxHp, 0, 1);
+  return _buildTint.setRGB(lerp(0.62, 1, f), lerp(0.48, 1, f), lerp(0.42, 1, f));
+}
+function addToSet(b, set) {
+  if (set.list.length >= set.cap) growSet(set, set.cap * 2);
+  b.set = set;
+  b.slot = set.list.length;
+  set.list.push(b);
+  set.panel.setMatrixAt(b.slot, b.matrix);
+  set.frame.setMatrixAt(b.slot, b.matrix);
+  set.panel.setColorAt(b.slot, buildTint(b));
+  syncSet(set);
+}
+function removeFromSet(b) {
+  const set = b.set, last = set.list.pop();
+  if (last !== b) {
+    // the last piece of the set takes its slot
+    set.list[b.slot] = last;
+    last.slot = b.slot;
+    set.panel.setMatrixAt(last.slot, last.matrix);
+    set.frame.setMatrixAt(last.slot, last.matrix);
+    set.panel.setColorAt(last.slot, buildTint(last));
+  }
+  syncSet(set);
+  b.set = null;
+}
+function tintBuild(b) {
+  if (!b.set) return;
+  b.set.panel.setColorAt(b.slot, buildTint(b));
+  b.set.panel.instanceColor.needsUpdate = true;
+}
+
+/* ---------- where pieces go ---------- */
 /** Local boxes for ray tests (in each piece's frame; a ramp's in the frame of its tilted slab). */
 const BUILD_BOX = {
   wall: new THREE.Box3(new THREE.Vector3(-BUILD_G / 2, 0, -0.22), new THREE.Vector3(BUILD_G / 2, BUILD_H, 0.22)),
-  floor: new THREE.Box3(new THREE.Vector3(-BUILD_G / 2, -0.36, -BUILD_G / 2), new THREE.Vector3(BUILD_G / 2, 0.02, BUILD_G / 2)),
-  ramp: new THREE.Box3(new THREE.Vector3(-Math.hypot(BUILD_G, BUILD_H) / 2, -0.36, -BUILD_G / 2), new THREE.Vector3(Math.hypot(BUILD_G, BUILD_H) / 2, 0.06, BUILD_G / 2)),
+  floor: new THREE.Box3(new THREE.Vector3(-BUILD_G / 2, -0.36, -BUILD_G / 2), new THREE.Vector3(BUILD_G / 2, 0.1, BUILD_G / 2)),
+  ramp: new THREE.Box3(new THREE.Vector3(-RAMP_L / 2, -0.36, -BUILD_G / 2), new THREE.Vector3(RAMP_L / 2, 0.06, BUILD_G / 2)),
 };
+/** The same, one box per tile left (edited pieces). */
+const tileBoxCache = new Map();
+function tileBoxes(type, mask) {
+  const key = `${type}:${mask}`;
+  let list = tileBoxCache.get(key);
+  if (list) return list;
+  const { a0, A, b0, B } = tileSpan(type), ta = A / 3, tb = B / 3, full = BUILD_BOX[type];
+  list = [];
+  for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < 3; i++) {
+      if (tileGone(mask, i, j)) continue;
+      const box = full.clone();
+      box.min.x = a0 + i * ta; box.max.x = box.min.x + ta;
+      if (type === 'wall') { box.min.y = b0 + j * tb; box.max.y = box.min.y + tb; } else { box.min.z = b0 + j * tb; box.max.z = box.min.z + tb; }
+      box.tile = j * 3 + i;
+      list.push(box);
+    }
+  }
+  tileBoxCache.set(key, list);
+  return list;
+}
 const RAMP_SLAB = new THREE.Matrix4().makeRotationZ(Math.atan2(BUILD_H, BUILD_G)).premultiply(new THREE.Matrix4().makeTranslation(0, BUILD_H / 2, 0));
 
 /** Grid slot of a piece: kind, cell, level (in decimetres) and, for walls, which edge. */
@@ -475,7 +721,7 @@ function buildFrame(spec) {
   const G = BUILD_G, kind = BUILD_KINDS[spec.k];
   const m = new THREE.Matrix4();
   if (kind === 'wall') {
-    // d 0: along x on the line z = cell z; d 1: along z on the line x = cell x
+    // d 0: along x on the line z = cell z; d 1: along z on the line x = cell x (its own x runs along −z)
     if (spec.d === 0) m.makeTranslation(spec.x * G + G / 2, spec.y, spec.z * G);
     else m.makeRotationY(Math.PI / 2).setPosition(spec.x * G, spec.y, spec.z * G + G / 2);
   } else if (kind === 'floor') m.makeTranslation(spec.x * G + G / 2, spec.y, spec.z * G + G / 2);
@@ -483,19 +729,68 @@ function buildFrame(spec) {
   return m;
 }
 const validSpec = (spec) => spec && Number.isInteger(spec.k) && spec.k >= 0 && spec.k < 3 && Number.isInteger(spec.x) && Number.isInteger(spec.z)
-  && Math.abs(spec.x) < 400 && Math.abs(spec.z) < 400 && Number.isFinite(spec.y) && Math.abs(spec.y) < 400 && Number.isInteger(spec.d) && spec.d >= 0 && spec.d < 4;
+  && Math.abs(spec.x) < 2000 && Math.abs(spec.z) < 2000 && Number.isFinite(spec.y) && Math.abs(spec.y) < 1000 // (the Versus isle is 2.6 km out) && Number.isInteger(spec.d) && spec.d >= 0 && spec.d < 4;
+const validMask = (m) => Number.isInteger(m) && m >= 0 && m < ALL_TILES;
+
+/**
+ * What a piece is made of for walking and bumping, worked out once per edit: the tiles left (floors and ramps:
+ * u along x / the climb 0..G, v across −G/2..G/2) and, for walls, the solid runs of each column.
+ */
+function buildParts(b) {
+  const G = BUILD_G, H = BUILD_H, t = G / 3, m = b.mask;
+  b.tiles = [];
+  b.runs = [];
+  if (b.type === 'wall') {
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        if (tileGone(m, i, j)) continue;
+        let k = j;
+        while (k + 1 < 3 && !tileGone(m, i, k + 1)) k++;
+        b.runs.push({ a1: -G / 2 + i * t, a2: -G / 2 + (i + 1) * t, y1: b.y0 + (j * H) / 3, y2: b.y0 + ((k + 1) * H) / 3 });
+        j = k;
+      }
+    }
+  } else {
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) if (!tileGone(m, i, j)) b.tiles.push({ u1: i * t, u2: (i + 1) * t, v1: -G / 2 + j * t, v2: -G / 2 + (j + 1) * t });
+  }
+}
+function buildColliders(b) {
+  const G = BUILD_G, H = BUILD_H, spec = b.spec;
+  for (const c of b.colliders) removeCollider(c);
+  b.colliders = [];
+  if (b.type === 'wall') {
+    // whole: one box; edited: one per solid run of each column. Their tops are ledges you step over from a ramp ("/|")
+    const runs = b.mask ? b.runs : [{ a1: -G / 2, a2: G / 2, y1: b.y0, y2: b.y0 + H }];
+    for (const r of runs) {
+      const mid = (r.a1 + r.a2) / 2, half = (r.a2 - r.a1) / 2;
+      const c = spec.d === 0 ? addBoxCollider(b.cx + mid, b.cz, 0, half, 0.2, r.y1, r.y2) : addBoxCollider(b.cx, b.cz - mid, 0, 0.2, half, r.y1, r.y2);
+      c.step = RAMP_STEP;
+      b.colliders.push(c);
+    }
+  } else if (b.type === 'floor') {
+    // (heads don't poke through)
+    if (!b.mask) b.colliders.push(addBoxCollider(b.cx, b.cz, 0, G / 2, G / 2, spec.y - 0.9, spec.y - 0.5));
+    else for (const t of b.tiles) b.colliders.push(addBoxCollider(b.cx - G / 2 + (t.u1 + t.u2) / 2, b.cz + (t.v1 + t.v2) / 2, 0, G / 6, G / 6, spec.y - 0.9, spec.y - 0.5));
+  }
+}
+function markNear(b, add) {
+  const keys = new Set();
+  for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) keys.add(nearKey(b.spec.x + ox, b.spec.z + oz));
+  for (const k of keys) {
+    const n = (buildNear.get(k) || 0) + (add ? 1 : -1);
+    if (n > 0) buildNear.set(k, n); else buildNear.delete(k);
+  }
+}
 
 /** Put a piece up (everyone does this for every piece; ids come from whoever hosts the match). */
-function createBuild(spec, id, owner = '') {
+function createBuild(spec, id, owner = '', mask = 0) {
   const key = buildKey(spec);
-  if (buildKeys.has(key)) return null;
-  const kind = BUILD_KINDS[spec.k], set = buildMeshes[kind];
-  if (set.list.length >= BUILD_CAP) return null;
-  const G = BUILD_G, H = BUILD_H;
+  if (buildKeys.has(key) || builds.size >= BUILD_LIMIT) return null;
+  const kind = BUILD_KINDS[spec.k], G = BUILD_G;
   const matrix = buildFrame(spec);
   const b = {
     id, build: true, kind: 'BUILD', type: kind, label: BUILD_LABELS[kind], spec, key, owner, hp: BUILD_HP, maxHp: BUILD_HP, broken: false,
-    matrix, y0: spec.y, colliders: [], slot: set.list.length, born: matchTime,
+    matrix, y0: spec.y, colliders: [], set: null, slot: -1, mask: validMask(mask) ? mask : 0, born: matchTime,
   };
   // for ray tests: the piece's frame (a ramp's slab frame) and its inverse, and its world box
   const test = kind === 'ramp' ? matrix.clone().multiply(RAMP_SLAB) : matrix;
@@ -505,36 +800,35 @@ function createBuild(spec, id, owner = '') {
   if (kind === 'wall') {
     b.cx = spec.d === 0 ? spec.x * G + G / 2 : spec.x * G;
     b.cz = spec.d === 0 ? spec.z * G : spec.z * G + G / 2;
-    b.colliders.push(addBoxCollider(b.cx, b.cz, 0, spec.d === 0 ? G / 2 : 0.2, spec.d === 0 ? 0.2 : G / 2, spec.y, spec.y + H));
   } else {
     b.cx = spec.x * G + G / 2;
     b.cz = spec.z * G + G / 2;
-    if (kind === 'floor') b.colliders.push(addBoxCollider(b.cx, b.cz, 0, G / 2, G / 2, spec.y - 0.9, spec.y - 0.5)); // (heads don't poke through)
-    else { b.ux = DIRS[spec.d][0]; b.uz = DIRS[spec.d][1]; }
+    if (kind === 'ramp') { b.ux = DIRS[spec.d][0]; b.uz = DIRS[spec.d][1]; }
   }
-  set.list.push(b);
-  set.panel.setMatrixAt(b.slot, matrix);
-  set.frame.setMatrixAt(b.slot, matrix);
-  set.panel.setColorAt(b.slot, _buildTint.set('#ffffff'));
-  set.panel.count = set.frame.count = set.list.length;
-  for (const m of [set.panel, set.frame]) { m.instanceMatrix.needsUpdate = true; }
-  set.panel.instanceColor.needsUpdate = true;
+  buildParts(b);
+  buildColliders(b);
+  addToSet(b, buildSet(kind, b.mask));
   builds.set(id, b);
   buildKeys.set(key, b);
   const ck = colKey(spec.x, spec.z);
   if (!buildCols.has(ck)) buildCols.set(ck, []);
   buildCols.get(ck).push(b);
+  markNear(b, true);
   addBuildToOccGrid(b);
-  shadowDirtyAt = performance.now();
+  b.grounded = buildGrounded(b);
+  shadowDirtyNear(b.cx, b.cz);
   return b;
 }
-const _buildTint = new THREE.Color();
-/** Cracked look as it takes damage. */
-function tintBuild(b) {
-  const set = buildMeshes[b.type], f = clamp(b.hp / b.maxHp, 0, 1);
-  _buildTint.setRGB(lerp(0.62, 1, f), lerp(0.48, 1, f), lerp(0.42, 1, f));
-  set.panel.setColorAt(b.slot, _buildTint);
-  set.panel.instanceColor.needsUpdate = true;
+/** Edit a piece: the tiles in the mask are knocked out (0: whole again). */
+function editBuild(b, mask) {
+  if (!builds.has(b.id) || b.mask === mask || !validMask(mask)) return false;
+  removeFromSet(b);
+  b.mask = mask;
+  buildParts(b);
+  buildColliders(b);
+  addToSet(b, buildSet(b.type, mask));
+  shadowDirtyNear(b.cx, b.cz);
+  return true;
 }
 function removeCollider(c) {
   c.dead = true;
@@ -553,32 +847,39 @@ function destroyBuild(b, fx = true) {
   b.hp = 0;
   builds.delete(b.id);
   buildKeys.delete(b.key);
-  const col = buildCols.get(colKey(b.spec.x, b.spec.z));
-  if (col) { col.splice(col.indexOf(b), 1); if (!col.length) buildCols.delete(colKey(b.spec.x, b.spec.z)); }
+  const ck = colKey(b.spec.x, b.spec.z), col = buildCols.get(ck);
+  if (col) { col.splice(col.indexOf(b), 1); if (!col.length) buildCols.delete(ck); }
+  markNear(b, false);
   for (const c of b.colliders) removeCollider(c);
   removeBuildFromOccGrid(b);
-  // the last piece of this kind takes its slot
-  const set = buildMeshes[b.type], last = set.list.pop();
-  if (last !== b) {
-    set.list[b.slot] = last;
-    last.slot = b.slot;
-    set.panel.setMatrixAt(last.slot, last.matrix);
-    set.frame.setMatrixAt(last.slot, last.matrix);
-    tintBuild(last);
-  }
-  set.panel.count = set.frame.count = set.list.length;
-  set.panel.instanceMatrix.needsUpdate = set.frame.instanceMatrix.needsUpdate = true;
+  removeFromSet(b);
   if (fx) {
     const c = b.box.getCenter(new THREE.Vector3());
     for (let i = 0; i < 4; i++) spawnImpact(c.clone().add(new THREE.Vector3(rand(-2, 2), rand(-1.5, 1.5), rand(-2, 2))), '#c99a63');
     const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z);
     if (d < 90) playTone(95, 0.16, 0.16 * (1 - d / 90), 'sawtooth');
   }
-  shadowDirtyAt = performance.now();
+  shadowDirtyNear(b.cx, b.cz);
 }
 function clearBuilds() {
   for (const b of [...builds.values()]) destroyBuild(b, false);
   nextBuildId = 1e6;
+  collapseQueue.length = 0;
+}
+
+/* ---------- the island's shadows: redrawn (not too often) when something changed in sight ---------- */
+const shadowSpots = [];
+function shadowDirtyNear(x, z) {
+  if (shadowSpots.length > 63) shadowSpots.shift();
+  shadowSpots.push(x, z);
+}
+/** True when a change worth redrawing the shadows for is within sight of the camera. */
+function shadowsWanted() {
+  if (shadowDirtyAt >= 0) { shadowDirtyAt = -1; shadowSpots.length = 0; return true; } // (map pieces breaking)
+  for (let i = 0; i < shadowSpots.length; i += 2) {
+    if (Math.hypot(shadowSpots[i] - camera.position.x, shadowSpots[i + 1] - camera.position.z) < 320) { shadowSpots.length = 0; return true; }
+  }
+  return false;
 }
 
 /* ---------- builds in the ray grid (bullets, sight lines, the camera) ---------- */
@@ -601,19 +902,28 @@ function removeBuildFromOccGrid(b) {
   });
 }
 const _bRay = new THREE.Ray(), _bPoint = new THREE.Vector3();
-/** Distance along the ray to this piece (or -1). */
-function rayBuild(ray, b) {
+/** Distance along the ray to this piece (or -1); through the holes of an edited one. */
+function rayBuild(ray, b, whole = false) {
   if (!b.box.containsPoint(ray.origin) && !ray.intersectsBox(b.box)) return -1;
   _bRay.copy(ray).applyMatrix4(b.inv);
-  if (!_bRay.intersectBox(BUILD_BOX[b.type], _bPoint)) return -1;
-  return _bPoint.applyMatrix4(b.test).distanceTo(ray.origin);
+  if (!b.mask || whole) {
+    if (!_bRay.intersectBox(BUILD_BOX[b.type], _bPoint)) return -1;
+    return _bPoint.applyMatrix4(b.test).distanceTo(ray.origin);
+  }
+  let best = -1;
+  for (const box of tileBoxes(b.type, b.mask)) {
+    if (!_bRay.intersectBox(box, _bPoint)) continue;
+    const d = _bPoint.applyMatrix4(b.test).distanceTo(ray.origin);
+    if (best < 0 || d < best) best = d;
+  }
+  return best;
 }
-
-/** Nearest build along a short ray (the camera's), or Infinity. */
-function buildRayDistance(ray, far) {
-  let best = Infinity;
-  const o = ray.origin, cx0 = Math.floor((o.x - far) / OCC_CELL), cx1 = Math.floor((o.x + far) / OCC_CELL);
-  const cz0 = Math.floor((o.z - far) / OCC_CELL), cz1 = Math.floor((o.z + far) / OCC_CELL);
+/** Nearest build along a ray (only builds: the map was already checked, or doesn't matter), or null. */
+function buildRayHit(ray, far, whole = false) {
+  let best = null;
+  const o = ray.origin, e = tmpBuildEnd.copy(ray.direction).multiplyScalar(far).add(o);
+  const cx0 = Math.floor(Math.min(o.x, e.x) / OCC_CELL), cx1 = Math.floor(Math.max(o.x, e.x) / OCC_CELL);
+  const cz0 = Math.floor(Math.min(o.z, e.z) / OCC_CELL), cz1 = Math.floor(Math.max(o.z, e.z) / OCC_CELL);
   const stamp = ++occStamp;
   for (let cx = cx0; cx <= cx1; cx++) {
     for (let cz = cz0; cz <= cz1; cz++) {
@@ -622,16 +932,18 @@ function buildRayDistance(ray, far) {
       for (const b of list) {
         if (b.stamp === stamp) continue;
         b.stamp = stamp;
-        const d = rayBuild(ray, b);
-        if (d >= 0 && d < far && d < best) best = d;
+        const d = rayBuild(ray, b, whole);
+        if (d >= 0 && d <= far && (!best || d < best.distance)) best = { distance: d, piece: b };
       }
     }
   }
+  if (best) best.point = ray.at(best.distance, new THREE.Vector3());
   return best;
 }
+const tmpBuildEnd = new THREE.Vector3();
 
 /* ---------- walking on them ---------- */
-/** Highest floor or ramp under (x, z) that something at height fromY can stand on (or -Infinity). */
+/** Highest floor, ramp or wall top under (x, z) that something at height fromY can stand on (or -Infinity). */
 function buildGround(x, z, fromY) {
   const G = BUILD_G, ix = Math.floor(x / G), iz = Math.floor(z / G);
   let best = -Infinity;
@@ -640,14 +952,32 @@ function buildGround(x, z, fromY) {
       const list = buildCols.get(colKey(ix + ox, iz + oz));
       if (!list) continue;
       for (const b of list) {
-        if (b.type === 'wall') continue;
         const dx = x - b.cx, dz = z - b.cz;
+        if (b.type === 'wall') {
+          // the top of a wall (of each solid run, when edited): walked over from the ramp that leans on it
+          const along = b.spec.d === 0 ? dx : -dz, across = b.spec.d === 0 ? dz : dx;
+          if (Math.abs(across) > 0.7) continue;
+          if (!b.mask) {
+            const y = b.y0 + BUILD_H;
+            if (Math.abs(along) <= G / 2 + 0.1 && y <= fromY + RAMP_STEP && y > best) best = y;
+          } else {
+            for (const r of b.runs) if (along >= r.a1 - 0.1 && along <= r.a2 + 0.1 && r.y2 <= fromY + RAMP_STEP && r.y2 > best) best = r.y2;
+          }
+          continue;
+        }
         if (Math.abs(dx) > G / 2 + 0.35 || Math.abs(dz) > G / 2 + 0.35) continue; // (feet on the edge still count)
+        let u, v;
+        if (b.type === 'floor') { u = dx + G / 2; v = dz; } else { u = dx * b.ux + dz * b.uz + G / 2; v = -dx * b.uz + dz * b.ux; }
+        if (b.mask) {
+          // only over the tiles left (a little past their edges still counts)
+          let on = false;
+          for (const t of b.tiles) if (u >= t.u1 - 0.35 && u <= t.u2 + 0.35 && v >= t.v1 - 0.35 && v <= t.v2 + 0.35) { on = true; break; }
+          if (!on) continue;
+        }
         let y, tol = 0.7;
         if (b.type === 'floor') y = b.y0;
         else {
-          const u = clamp(dx * b.ux + dz * b.uz + G / 2, 0, G);
-          y = b.y0 + (BUILD_H * u) / G;
+          y = b.y0 + (BUILD_H * clamp(u, 0, G)) / G;
           tol = RAMP_STEP;
         }
         if (y <= fromY + tol && y > best) best = y;
@@ -667,6 +997,7 @@ function rampUnder(x, z, y) {
   }
   return null;
 }
+const WHOLE_RAMP = [{ u1: 0, u2: BUILD_G, v1: -BUILD_G / 2, v2: BUILD_G / 2 }];
 /** Ramps are solid where their surface is between your knees and the top of your head (you walk up them or under them). */
 function resolveRamps(pos, radius, height) {
   const G = BUILD_G, ix = Math.floor(pos.x / G), iz = Math.floor(pos.z / G);
@@ -683,26 +1014,114 @@ function resolveRamps(pos, radius, height) {
         const ua = Math.max(0, ((pos.y + RAMP_STEP - b.y0) * G) / BUILD_H);
         const ub = Math.min(G, ((pos.y + height + 0.3 - b.y0) * G) / BUILD_H);
         if (ua >= ub) continue;
-        const eu = u - clamp(u, ua, ub), ev = v - clamp(v, -G / 2, G / 2);
-        const d2 = eu * eu + ev * ev;
-        if (d2 >= radius * radius) continue;
-        let pu = 0, pv = 0;
-        if (d2 > 1e-8) {
-          const d = Math.sqrt(d2), k = (radius - d) / d;
-          pu = eu * k; pv = ev * k;
-        } else {
-          // inside: out the shortest way
-          const outs = [[u - ua + radius, -1, 0], [ub - u + radius, 1, 0], [v + G / 2 + radius, 0, -1], [G / 2 - v + radius, 0, 1]];
-          outs.sort((p, q) => p[0] - q[0]);
-          pu = outs[0][1] * outs[0][0]; pv = outs[0][2] * outs[0][0];
+        for (const t of b.mask ? b.tiles : WHOLE_RAMP) {
+          const r1 = Math.max(ua, t.u1), r2 = Math.min(ub, t.u2);
+          if (r1 >= r2) continue;
+          const pu0 = dx * b.ux + dz * b.uz + G / 2, pv0 = -dx * b.uz + dz * b.ux; // (pos moves as we push)
+          const eu = pu0 - clamp(pu0, r1, r2), ev = pv0 - clamp(pv0, t.v1, t.v2);
+          const d2 = eu * eu + ev * ev;
+          if (d2 >= radius * radius) continue;
+          if (d2 <= 1e-8) {
+            // inside it (it was just built around you): up onto it
+            pos.y = b.y0 + (BUILD_H * clamp(pu0, 0, G)) / G;
+            hit = true;
+            break;
+          }
+          const d = Math.sqrt(d2), k = (radius - d) / d, pu = eu * k, pv = ev * k;
+          pos.x += pu * b.ux - pv * b.uz;
+          pos.z += pu * b.uz + pv * b.ux;
+          hit = true;
         }
-        pos.x += pu * b.ux - pv * b.uz;
-        pos.z += pu * b.uz + pv * b.ux;
-        hit = true;
       }
     }
   }
   return hit;
+}
+
+/* ---------- support: a piece that's not (through others) standing on the ground comes down ---------- */
+let groundNoBuilds = false;
+/** Height of the map (terrain, houses' floors and roofs, storeys) under (x, z), builds left out. */
+function mapGround(x, z, fromY) {
+  groundNoBuilds = true;
+  try { return groundAt(x, z, fromY); } finally { groundNoBuilds = false; }
+}
+/** Does this piece rest on the map (somewhere along its foot)? */
+function buildGrounded(b) {
+  const G = BUILD_G, H = BUILD_H, pts = [];
+  if (b.type === 'wall') {
+    for (const a of [-G / 2 + 0.4, -G / 4, 0, G / 4, G / 2 - 0.4]) pts.push(b.spec.d === 0 ? b.cx + a : b.cx, b.spec.d === 0 ? b.cz : b.cz - a, b.y0);
+  } else if (b.type === 'floor') {
+    for (const [a, c] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) pts.push(b.cx + a * (G / 2 - 0.5), b.cz + c * (G / 2 - 0.5), b.y0);
+  } else {
+    for (const u of [0.4, G / 2, G - 0.4]) {
+      for (const v of [-G / 2 + 0.5, 0, G / 2 - 0.5]) {
+        const lu = u - G / 2;
+        pts.push(b.cx + lu * b.ux - v * b.uz, b.cz + lu * b.uz + v * b.ux, b.y0 + (H * u) / G - 0.3);
+      }
+    }
+  }
+  // (a piece whose foot is less than a metre above the ground somewhere rests on it: slopes)
+  for (let i = 0; i < pts.length; i += 3) if (mapGround(pts[i], pts[i + 1], pts[i + 2] + 0.3) >= pts[i + 2] - 1) return true;
+  return false;
+}
+/** Pieces touching this one (sharing an edge or a corner on the grid). */
+function buildNeighbors(b, out = []) {
+  const t = 0.25, A = b.box;
+  for (let ox = -1; ox <= 1; ox++) {
+    for (let oz = -1; oz <= 1; oz++) {
+      const list = buildCols.get(colKey(b.spec.x + ox, b.spec.z + oz));
+      if (!list) continue;
+      for (const o of list) {
+        if (o === b || o.falling) continue;
+        const B = o.box;
+        if (A.min.x <= B.max.x + t && B.min.x <= A.max.x + t && A.min.y <= B.max.y + t && B.min.y <= A.max.y + t && A.min.z <= B.max.z + t && B.min.z <= A.max.z + t) out.push(o);
+      }
+    }
+  }
+  return out;
+}
+/** Pieces (map or builds) waiting to come down, with when. */
+const collapseQueue = [];
+function queueCollapse(p, delay) {
+  if (p.broken || p.falling) return;
+  p.falling = true;
+  collapseQueue.push({ p, at: matchTime + delay });
+}
+/** After something broke: every group of builds around it that doesn't reach the ground any more comes down. */
+function settleBuilds(seeds) {
+  if (isClient() || !seeds.length) return; // (online, the host decides and tells everyone)
+  const verdict = new Map(); // build → true (standing) / false (coming down)
+  for (const s of seeds) {
+    if (!builds.has(s.id) || s.falling || verdict.has(s)) continue;
+    const group = [s], depth = new Map([[s, 0]]);
+    let grounded = false;
+    for (let k = 0; k < group.length && !grounded; k++) {
+      const b = group[k];
+      if (b.grounded) { grounded = true; break; }
+      for (const o of buildNeighbors(b)) {
+        if (verdict.get(o) === true) { grounded = true; break; }
+        if (!depth.has(o)) { depth.set(o, depth.get(b) + 1); group.push(o); }
+      }
+    }
+    for (const b of group) verdict.set(b, grounded);
+    if (!grounded) for (const b of group) queueCollapse(b, 0.15 + Math.min(1.8, depth.get(b) * 0.12)); // (piece after piece, like dominoes)
+  }
+}
+/** A map piece broke: the builds that stood on it may not stand any more. */
+function regroundBuilds(box) {
+  if (!buildCols.size || isClient()) return;
+  const G = BUILD_G, near = [];
+  for (let ix = Math.floor(box.min.x / G) - 1; ix <= Math.floor(box.max.x / G) + 1; ix++) {
+    for (let iz = Math.floor(box.min.z / G) - 1; iz <= Math.floor(box.max.z / G) + 1; iz++) {
+      for (const b of buildCols.get(colKey(ix, iz)) || []) {
+        if (b.box.max.y < box.min.y - 1 || b.box.min.y > box.max.y + 1) continue;
+        const was = b.grounded;
+        b.grounded = buildGrounded(b);
+        if (was && !b.grounded) near.push(b);
+      }
+    }
+  }
+  settleBuilds(near);
 }
 
 /* =====================================================================
@@ -987,6 +1406,19 @@ function scatterNature() {
    Character is ~3.5 units tall → walls 7, doors 3.4 × 5.
    ===================================================================== */
 const houses = [];
+/** Houses on a coarse grid (by the circle they reach): ground, inside and storey checks only look at the few nearby. */
+const HOUSE_CELL = 64, houseGrid = new Map(), NO_HOUSES = [];
+function registerHouse(h) {
+  const r = Math.sqrt(h.reach2);
+  for (let ix = Math.floor((h.x - r) / HOUSE_CELL); ix <= Math.floor((h.x + r) / HOUSE_CELL); ix++) {
+    for (let iz = Math.floor((h.z - r) / HOUSE_CELL); iz <= Math.floor((h.z + r) / HOUSE_CELL); iz++) {
+      const key = cellKey(ix, iz);
+      if (!houseGrid.has(key)) houseGrid.set(key, []);
+      houseGrid.get(key).push(h);
+    }
+  }
+}
+const housesNear = (x, z) => houseGrid.get(cellKey(Math.floor(x / HOUSE_CELL), Math.floor(z / HOUSE_CELL))) || NO_HOUSES;
 const houseOccluders = [];
 const interiorLamps = [];
 const buildingParts = new Map();
@@ -1093,8 +1525,10 @@ function makeBuilding(x, z, angle, { w, d, h = 7, wallHex, roofHex }) {
   box(mats.stone, DOOR_W + 2.4, 0.3, 1.2, 0, -0.45, d / 2 + WALL_T / 2 + 3.3);
   for (let i = 1; i < 9; i++) box(mats.interiorWood, w - 0.6, 0.02, 0.06, 0, 0.005, -d / 2 + (d / 9) * i, { collide: false });
 
-  // exterior walls (each side breaks on its own, with its windows; the front one with the door)
-  inPiece(newPiece('WALL'), () => {
+  // exterior walls (each side breaks on its own, with its windows; the front one with the door); the roof stands
+  // while one of them does
+  const outerWalls = [];
+  outerWalls.push(inPiece(newPiece('WALL'), () => {
     wall('x', d / 2, w + WALL_T, [{ c: 0, w: DOOR_W, b: 0, t: DOOR_H }, ...frontWindows]);
     frontWindows.forEach((o) => windowDeco('x', d / 2, o, 1));
     // door frame + open door leaf resting against the inside wall
@@ -1103,17 +1537,17 @@ function makeBuilding(x, z, angle, { w, d, h = 7, wallHex, roofHex }) {
     box(trim, DOOR_W + 0.64, 0.32, WALL_T + 0.24, 0, DOOR_H + 0.16, d / 2);
     box(mats.wood, DOOR_W - 0.2, DOOR_H - 0.15, 0.16, -DOOR_W + 0.05, DOOR_H / 2, d / 2 - WALL_T / 2 - 0.3, { rot: [0, -0.18, 0] });
     box(trim, w + 0.9, 0.35, 0.2, 0, h - 0.1, d / 2 + WALL_T / 2 + 0.05, { collide: false });
-  });
-  inPiece(newPiece('WALL'), () => {
+  }));
+  outerWalls.push(inPiece(newPiece('WALL'), () => {
     wall('x', -d / 2, w + WALL_T, backWindows);
     backWindows.forEach((o) => windowDeco('x', -d / 2, o, -1));
     box(trim, w + 0.9, 0.35, 0.2, 0, h - 0.1, -d / 2 - WALL_T / 2 - 0.05, { collide: false });
-  });
+  }));
   for (const sx of [-1, 1]) {
-    inPiece(newPiece('WALL'), () => {
+    outerWalls.push(inPiece(newPiece('WALL'), () => {
       wall('z', sx * w / 2, d - WALL_T, sideWindows);
       sideWindows.forEach((o) => windowDeco('z', sx * w / 2, o, sx));
-    });
+    }));
   }
   // interior partition with a doorway
   if (big) inPiece(newPiece('WALL'), () => wall('z', partitionX, d - WALL_T, [{ c: d * 0.2, w: 3.2, b: 0, t: DOOR_H }], walls));
@@ -1222,8 +1656,11 @@ function makeBuilding(x, z, angle, { w, d, h = 7, wallHex, roofHex }) {
     group: frame, width: w, depth: d, w, d, h, x, z, roofHex, floorY, cos, sin, angle, rise, run, partitionX, roofPiece,
     reach2: (Math.hypot(w, d) / 2 + ROOF_OV + 4) ** 2, porchHalf: (DOOR_W + 3.4) / 2, lamp,
     chestSpot: frame.localToWorld(new THREE.Vector3(w / 2 - WALL_T / 2 - 1.8, 0, big ? d / 2 - 4.9 : 0.6)),
+    support: { walls: outerWalls },
   };
+  for (const p of [...outerWalls, roofPiece]) p.house = house;
   houses.push(house);
+  registerHouse(house);
   return house;
 }
 
@@ -1338,6 +1775,7 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
   box(mats.stone, DOOR_W + 2.4, 0.3, 1.2, 0, -0.45, d / 2 + WALL_T / 2 + 3.3);
 
   // walls, storey by storey
+  const wallPieces = [], furniture = [];
   for (let s = 0; s < F; s++) {
     const y0 = s * STOREY;
     let front = winRow(w, y0);
@@ -1349,7 +1787,9 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
     }
     const back = winRow(w, y0), side = winRow(d, y0);
     // every side of every storey is a wall of its own (with its windows and the trim band at its foot)
-    inPiece(newPiece('WALL'), () => {
+    const four = [];
+    wallPieces.push(four);
+    four.push(inPiece(newPiece('WALL'), () => {
       wall('x', d / 2, w + WALL_T, front, y0, STOREY);
       front.forEach((o) => { if (o.b > y0 + 0.01) windowDeco('x', d / 2, o, 1); });
       if (s > 0) box(trim, w + 0.9, 0.4, 0.25, 0, y0, d / 2 + WALL_T / 2 + 0.1, { collide: false });
@@ -1361,18 +1801,18 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
         if (style === 'shop') box(wallMat(roofHex), w * 0.7, 1.3, 0.3, 0, DOOR_H + 0.95, d / 2 + WALL_T / 2 + 0.2, { collide: false }); // sign board
         if (style === 'shop' || style === 'works') box(trim, DOOR_W + 3, 0.25, 2.2, 0, DOOR_H + 0.4, d / 2 + WALL_T / 2 + 1.1, { collide: false }); // canopy
       }
-    });
-    inPiece(newPiece('WALL'), () => {
+    }));
+    four.push(inPiece(newPiece('WALL'), () => {
       wall('x', -d / 2, w + WALL_T, back, y0, STOREY);
       back.forEach((o) => windowDeco('x', -d / 2, o, -1));
       if (s > 0) box(trim, w + 0.9, 0.4, 0.25, 0, y0, -d / 2 - WALL_T / 2 - 0.1, { collide: false });
-    });
+    }));
     for (const sx of [-1, 1]) {
-      inPiece(newPiece('WALL'), () => {
+      four.push(inPiece(newPiece('WALL'), () => {
         wall('z', sx * w / 2, d - WALL_T, side, y0, STOREY);
         side.forEach((o) => windowDeco('z', sx * w / 2, o, sx));
         if (s > 0) box(trim, 0.25, 0.4, d + 0.9, sx * (w / 2 + WALL_T / 2 + 0.1), y0, 0, { collide: false });
-      });
+      }));
     }
   }
   // corner posts
@@ -1510,7 +1950,7 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
   const furnish = (s) => {
     const y0 = s * STOREY, kind = s === 0 ? style : ['bed', 'lounge', 'crates'][(s + Math.round(x)) % 3];
     const depth = Math.max(1.4, roomZ1 - roomZ0 - 1.7);
-    const item = (fn, hp) => inPiece(newPiece('FURNITURE', hp), fn);
+    const item = (fn, hp) => (furniture[s] ||= []).push(inPiece(newPiece('FURNITURE', hp), fn));
     if (kind === 'shop') {
       item(() => box(wood, 1.4, 1.6, depth, side + 1.2, y0 + 0.8, roomZ, { solidBlock: true }));
       item(() => box(trim, 0.6, 4.2, depth * 0.9, w / 2 - WALL_T / 2 - 4.2, y0 + 2.1, roomZ, { solidBlock: true }));
@@ -1586,10 +2026,13 @@ function makeBlock(x, z, angle, { w, d, floors = 2, roof = 'flat', wallHex, roof
     lamp: frame.localToWorld(new THREE.Vector3(0, STOREY - 1.5, roomZ)),
     chestSpot: frame.localToWorld(new THREE.Vector3(chestX, 0, roomZ)),
     extraChests,
-    storeys: { n: F, flights, access, x0: sx0, x1: sx1, zA, zB, band: STAIR_BAND, roomZ, slabPieces, flightPieces, bulkPiece },
+    storeys: { n: F, flights, access, x0: sx0, x1: sx1, zA, zB, band: STAIR_BAND, roomZ, slabPieces, flightPieces, bulkPiece, wallPieces, furniture },
     roofPiece,
   };
+  // (what stands on what: see settleHouse)
+  for (const p of [...wallPieces.flat(), ...slabPieces.slice(1), ...flightPieces, ...furniture.flat().filter(Boolean), bulkPiece].filter(Boolean)) p.house = house;
   houses.push(house);
+  registerHouse(house);
   return house;
 }
 
@@ -1624,7 +2067,7 @@ function blockGround(house, lx, lz, fromY) {
 
 /** The multi-storey building (inside, on its stairs or on its roof) at this point, or null. */
 function blockAt(x, z, y) {
-  for (const house of houses) {
+  for (const house of housesNear(x, z)) {
     if (!house.storeys) continue;
     const dx = x - house.x, dz = z - house.z;
     if (dx * dx + dz * dz > house.reach2) continue;
@@ -1651,7 +2094,7 @@ function finalizeBuildings() {
 /** Height of whatever an entity standing at (x, z) rests on: terrain, a house floor or a roof. */
 function groundAt(x, z, fromY = Infinity) {
   let y = terrainY(x, z);
-  for (const house of houses) {
+  for (const house of housesNear(x, z)) {
     const dx = x - house.x, dz = z - house.z;
     if (dx * dx + dz * dz > house.reach2) continue;
     const lx = dx * house.cos - dz * house.sin, lz = dx * house.sin + dz * house.cos;
@@ -1665,13 +2108,13 @@ function groundAt(x, z, fromY = Infinity) {
     else if (ax <= house.porchHalf && lz > 0 && lz <= house.d / 2 + WALL_T / 2 + 2.8) y = Math.max(y, house.floorY);
     else if (ax <= house.porchHalf - 0.5 && lz > 0 && lz <= house.d / 2 + WALL_T / 2 + 4.1) y = Math.max(y, house.floorY - 0.3);
   }
-  if (buildCols.size) y = Math.max(y, buildGround(x, z, fromY));
+  if (buildCols.size && !groundNoBuilds && buildsNear(x, z)) y = Math.max(y, buildGround(x, z, fromY));
   return y;
 }
 
 /** The house whose interior contains this point (below the ceiling), or null. */
 function houseAt(x, z, y) {
-  for (const house of houses) {
+  for (const house of housesNear(x, z)) {
     const dx = x - house.x, dz = z - house.z;
     if (dx * dx + dz * dz > house.reach2) continue;
     const lx = dx * house.cos - dz * house.sin, lz = dx * house.sin + dz * house.cos;
@@ -1718,6 +2161,7 @@ const glowMat = (hex, emissive, intensity = 1.2) => {
 };
 
 /** Builds static props around (cx, cz) in a local frame; geometry is merged with the buildings. */
+const drumMaterials = new Map();
 function propKit(cx, cz, angle = 0, baseY = terrainY(cx, cz)) {
   const frame = new THREE.Object3D();
   frame.position.set(cx, baseY, cz);
@@ -1740,9 +2184,24 @@ function propKit(cx, cz, angle = 0, baseY = terrainY(cx, cz)) {
     buildingParts.get(material).push(geometry);
     if (collide) solid.push(geometry);
   };
+  // something only bullets and the pickaxe meet (not drawn): the simple stand-in of a detailed model
+  const solidOnly = (geometry) => {
+    if (geometry.index) geometry = geometry.toNonIndexed();
+    geometry.applyMatrix4(frame.matrixWorld);
+    tagGeometry(geometry);
+    solid.push(geometry);
+  };
   const rotate = (g, rot) => { if (rot) g.applyMatrix4(_m4.makeRotationFromEuler(_eu.set(rot[0], rot[1], rot[2], 'YXZ'))); };
   return {
     baseY,
+    /** An oil drum (built-in model, art/models/oil-drum.glb) standing at (px, pz); shots meet a plain cylinder. */
+    drum(px, pz, rotY = 0, size = 2) {
+      // (one mesh of drums per area of the island, so the ones out of sight are skipped)
+      const area = `${Math.round(wx(px, pz) / 160)},${Math.round(wz(px, pz) / 160)}`;
+      if (!drumMaterials.has(area)) drumMaterials.set(area, mats.drum.clone());
+      for (const part of builtInModel(OIL_DRUM_MODEL)) put(drumMaterials.get(area), part.geometry.clone().scale(size, size, size).rotateY(rotY).translate(px, 0, pz), false);
+      solidOnly(new THREE.CylinderGeometry(0.3 * size, 0.3 * size, 0.85 * size, 8).translate(px, 0.425 * size, pz));
+    },
     world: (lx, lz) => [wx(lx, lz), wz(lx, lz)],
     block(px, pz, hx, hz, y0, y1, rotY = 0) { addBoxCollider(wx(px, pz), wz(px, pz), angle + rotY, hx, hz, baseY + y0, baseY + y1); },
     round(px, pz, r, y0 = -1e9, y1 = 1e9) { addCircleCollider(wx(px, pz), wz(px, pz), r, y0 === -1e9 ? -1e9 : baseY + y0, y1 === 1e9 ? 1e9 : baseY + y1); },
@@ -2106,7 +2565,7 @@ const LANDMARKS = {
   /* LOWTIDE — striped lighthouse with a sweeping beam, barrels and a rowboat */
   harbor(place) {
     const red = stdMat('#b8402f', 0.7), white = stdMat('#ece8de', 0.7), stone = stdMat('#8b8a7f', 0.9), dark = stdMat('#33393a', 0.5, 0.4);
-    const barrel = stdMat('#7a5232', 0.85), band = stdMat('#3a3a36', 0.6, 0.4), wood = stdMat('#8a6a48', 0.85);
+    const wood = stdMat('#8a6a48', 0.85);
     const k = propKit(place.x, place.z, 0);
     k.cyl(stone, 3.9, 4.3, 2.2, 0, 1.1, 0, { seg: 16, block: true });
     for (let i = 0; i < 4; i++) {
@@ -2135,12 +2594,9 @@ const LANDMARKS = {
         p.box(stdMat('#5b4433', 0.85), 1.7, 0.4, 4.6, 0, 0.75, 0, { collide: false, rot: [0, 0, 0.12] });
         p.box(wood, 0.12, 0.12, 3.6, 0.6, 1.0, 0.4, { collide: false, rot: [0, 0.3, 0] });
       } else {
-        for (const [bx, bz] of [[0, 0], [1.5, 0.4], [0.6, 1.4], [-1.3, 0.9]]) {
-          p.cyl(barrel, 0.7, 0.7, 1.5, bx, 0.75, bz, { seg: 10 });
-          p.cyl(band, 0.73, 0.73, 0.12, bx, 0.4, bz, { seg: 10, collide: false });
-          p.cyl(band, 0.73, 0.73, 0.12, bx, 1.1, bz, { seg: 10, collide: false });
-        }
-        p.round(0.2, 0.7, 2.2, -1, 1.5);
+        // red oil drums
+        [[0, 0], [1.5, 0.4], [0.6, 1.4], [-1.3, 0.9]].forEach(([bx, bz], i) => p.drum(bx, bz, i * 1.9));
+        p.round(0.2, 0.7, 2.2, -1, 1.7);
       }
       p.done();
     }
@@ -2171,6 +2627,18 @@ const LANDMARKS = {
       if (random() < 0.75) yard.box(pick(), 7.2, 2.9, 3, 0.4, 4.35, -0.2, { rot: [0, 0.08, 0] });
       for (const z of [-1.6, 1.6]) yard.box(rustDark, 0.08, 2.5, 2.6, 3.62, 1.45, z, { collide: false });
       yard.done();
+      // three oil drums at one end of the containers (the first end with room: no house, porch or roof there)
+      for (const end of [1, -1]) {
+        const [x, z] = yard.world(end * 6.1, 0.6);
+        let room = true;
+        for (const [ox, oz] of [[0, 0], [2.2, 0], [-2.2, 0], [0, 2.2], [0, -2.2]]) if (groundAt(x + ox, z + oz, 1e9) > terrainY(x + ox, z + oz) + 0.05) room = false;
+        if (!room) continue;
+        const drums = breakableKit('BARRELS', 100, x, z, -spot.a + Math.PI / 2);
+        [[-0.6, -0.5], [0.65, -0.3], [0, 0.75]].forEach(([dx, dz], i) => drums.drum(dx, dz, 0.4 + i * 2.2));
+        drums.round(0, 0, 1.8, -1, 1.7);
+        drums.done();
+        break;
+      }
     }
   },
 
@@ -2407,6 +2875,7 @@ function addLoot() {
    ===================================================================== */
 const TAU = Math.PI * 2;
 const { clamp, lerp } = THREE.MathUtils;
+const smooth01 = (t) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const angleDiff = (from, to) => ((((to - from + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
 const approach = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -2449,6 +2918,7 @@ const flashStar = new THREE.PlaneGeometry(0.55, 0.55);
 const potionGlass = new THREE.MeshStandardMaterial({ color: '#6fd0ff', emissive: '#2a86e0', emissiveIntensity: 0.65, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88 });
 
 const RARITY_ACCENT = { common: '#9aa39a', uncommon: '#5fae4a', rare: '#3f8fd8', epic: '#a45ce0' };
+const PICK_STRETCH = 1.35, PICK_GRIP_Y = -0.1; // the pickaxe's handle (longer than the model's); the right hand near its end
 const gunMetalMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.55 });
 const gunMatteMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 });
 function buildWeaponProto(model) {
@@ -2528,6 +2998,19 @@ function buildWeaponProto(model) {
     P(B(0.1, 0.24, 0.12), polymer, 0, -0.22, 1.0); // vertical foregrip
     muzzleZ = 1.88; muzzleY = 0.02;
     weaponGrips.burst = { r: new THREE.Vector3(0, -0.32, 0.1), l: new THREE.Vector3(0, -0.22, 1.0) };
+  } else if (model === 'pickaxe' && PICKAXE_MODEL) {
+    // "rustic pickaxe" (made for the game, art/models/pickaxe.glb): walnut handle, dark steel head. The model stands
+    // up along +y with its head across x; here the pointed end faces forward (+z), sized like the old one
+    // a longer handle than the model's (two hands fit on it, like Fortnite's): everything below the head stretched
+    for (const part of builtInModel(PICKAXE_MODEL)) {
+      const geometry = part.geometry.clone();
+      const pos = geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) { const y = pos.getY(i); pos.setY(i, y < 0.75 ? y * PICK_STRETCH : y + 0.75 * (PICK_STRETCH - 1)); }
+      geometry.rotateY(Math.PI / 2).scale(2.3, 2.3, 2.3).translate(0, -0.35, 0);
+      group.add(new THREE.Mesh(geometry, part.metal ? gunMetalMaterial : gunMatteMaterial));
+    }
+    muzzleZ = 0.89; muzzleY = 2.1;
+    weaponGrips.pickaxe = { r: new THREE.Vector3(0, PICK_GRIP_Y * 0.72, 0), l: null };
   } else if (model === 'pickaxe') {
     const wood = '#8a5d3b', wrap = '#cfe87a', head = '#b9c2c4';
     P(new THREE.CylinderGeometry(0.065, 0.08, 1.95, 10).translate(0, 0.72, 0), wood, 0, 0, 0);
@@ -3067,6 +3550,14 @@ function handTarget(rig, side, forearm, out) {
     skPalm.crossVectors(skUp, skB);
     return handQuat(out, skB, skPalm);
   }
+  if (mode === 'pick') {
+    // a fist round the pickaxe handle (both hands alike): knuckles the way the pick points, thumb up the handle
+    skB.copy(skFwd).addScaledVector(skUp, -skFwd.dot(skUp));
+    if (skB.lengthSq() < 1e-4) skB.set(0, 0, 1);
+    skB.normalize();
+    skPalm.crossVectors(skUp, skB).multiplyScalar(-s);
+    return handQuat(out, skB, skPalm);
+  }
   if (mode === 'fore') {
     // under the barrel, palm up, fingers wrapping round towards the right side
     skA.copy(skSide).multiplyScalar(-0.85).addScaledVector(skFwd, 0.55);
@@ -3162,7 +3653,7 @@ function driveSkin(char, dt = 1 / 60) {
       // the ankle sits at the end of the shin; the foot stays level
       const shin = m.shin;
       p.copy(m.fromShin).applyQuaternion(quat[shin]).add(pos[shin]);
-      q.copy(skQ.hips).multiply(m.restQ);
+      q.copy(skQ.hips).multiply(skTwist.setFromAxisAngle(AXIS_X, rig.legs[m.side].foot || 0)).multiply(m.restQ);
     } else if (m.finger && m.fist) {
       // fingers: the artist's fist round a grip, or the artist's relaxed hand when free
       const mode = m.side ? rig.handL : rig.handR;
@@ -3424,6 +3915,74 @@ function placeGrip(rig, grip, out) {
   return out.copy(grip).applyMatrix4(rig.mount.matrix).applyMatrix4(rig.aimPivot.matrix);
 }
 
+/*
+ * The pickaxe in both hands (aim pivot space, the character looking down +z, its left on +x): R where the right hand
+ * holds the handle (near its end), U the way the handle points (to the head), P the way the pick points, sep how far
+ * up the handle the left hand is; twist / lean turn and bend the chest. At rest it's held across the body; a swing
+ * (s 0 → 1 in 0.5 s) winds up over one shoulder, chops down through the front (the hit, s ≈ 0.3), follows through
+ * low on the other side and comes back. Every pose keeps both hands within reach of their shoulders (an arm is
+ * 0.74 long; the poses stay under 0.71) — out of reach, a hand would let go of the handle.
+ */
+const pick = { R: new THREE.Vector3(), U: new THREE.Vector3(), P: new THREE.Vector3(), sep: 0.5, twist: 0, lean: 0 };
+const _pickX = new THREE.Vector3(), _pickM = new THREE.Matrix4(), _pickA = new THREE.Vector3(), _pickB = new THREE.Vector3();
+// [s, right hand x y z, handle x y z, hands apart, chest turn, lean]; 1 = from the right shoulder, -1 = from the left
+// (at rest: right hand (-0.15, -0.4, 0.3), handle towards (0.55, 0.55, 0.55), hands 0.4 apart: head up on the left)
+const PICK_SWINGS = {
+  1: [
+    [0.18, -0.22, 0.22, 0.25, -0.35, 0.7, -0.6, 0.2, -0.42, -0.08], // wound up over the right shoulder
+    [0.3, 0, -0.1, 0.42, 0.25, 0.1, 1, 0.18, 0.08, 0.16], // the hit, in front
+    [0.46, -0.05, -0.25, 0.3, 0.5, -0.6, 0.6, 0.18, 0.42, 0.22], // followed through, low on the left
+    [0.72, -0.12, -0.3, 0.3, 0.3, 0.85, 0.35, 0.2, 0.12, 0.05], // brought back up
+  ],
+  [-1]: [
+    [0.18, 0.2, 0.22, 0.25, 0.35, 0.7, -0.6, 0.2, 0.42, -0.08],
+    [0.3, 0.06, -0.1, 0.4, -0.25, 0.1, 1, 0.18, -0.08, 0.16],
+    [0.46, 0.07, -0.25, 0.28, -0.5, -0.6, 0.6, 0.18, -0.42, 0.22],
+    [0.72, -0.1, -0.3, 0.3, 0.3, 0.85, 0.35, 0.2, -0.12, 0.05],
+  ],
+};
+// each swing's plane (the pick points the way the head travels in it)
+const PICK_PLANES = {};
+for (const side of [1, -1]) {
+  const [w, h] = PICK_SWINGS[side];
+  PICK_PLANES[side] = new THREE.Vector3(w[4], w[5], w[6]).normalize().cross(new THREE.Vector3(h[4], h[5], h[6]).normalize()).normalize();
+}
+const PICK_EASE = [smooth01, (t) => Math.pow(t, 1.7), (t) => 1 - (1 - t) * (1 - t), smooth01, smooth01];
+function pickaxePose(s, side, sprint, bob, sway, swap) {
+  // at rest (running bobs it a little; sprinting holds it lower and more forward; switching to it brings it up)
+  const rx = -0.15 + sway * 0.5, ry = -0.4 - 0.03 * sprint + bob - swap * 0.45, rz = 0.3;
+  const ux = 0.55, uy = 0.55 - 0.08 * sprint, uz = 0.55 + 0.08 * sprint, restSep = 0.4 - 0.06 * sprint;
+  pick.R.set(rx, ry, rz);
+  pick.U.set(ux, uy, uz).normalize();
+  pick.sep = restSep;
+  pick.twist = 0;
+  pick.lean = 0;
+  let swingWeight = 0;
+  if (s >= 0) {
+    const keys = PICK_SWINGS[side];
+    const at = (i) => (i < 0 || i >= keys.length ? null : keys[i]);
+    let i = 0;
+    while (i < keys.length && s > keys[i][0]) i++;
+    const a = at(i - 1), b = at(i);
+    const t0 = a ? a[0] : 0, t1 = b ? b[0] : 1, t = (s - t0) / (t1 - t0), e = PICK_EASE[i](clamp(t, 0, 1));
+    const value = (k, rest) => lerp(a ? a[k] : rest, b ? b[k] : rest, e);
+    pick.R.set(value(1, rx), value(2, ry), value(3, rz));
+    _pickA.set(value(4, ux), value(5, uy), value(6, uz));
+    pick.U.copy(_pickA).normalize();
+    // (the top hand slides back up the handle only at the very end)
+    pick.sep = b ? value(7, restSep) : lerp(a[7], restSep, e * e);
+    pick.twist = value(8, 0);
+    pick.lean = value(9, 0);
+    swingWeight = s < 0.18 ? smooth01(s / 0.18) : s < 0.46 ? 1 : 1 - smooth01((s - 0.46) / 0.54);
+  }
+  // the pick: forward (a little up) at rest; in a swing, the way the head travels
+  pick.P.set(0, 0.25, 1).normalize();
+  if (swingWeight > 0) pick.P.lerp(_pickB.crossVectors(PICK_PLANES[side], pick.U).normalize(), swingWeight);
+  pick.P.addScaledVector(pick.U, -pick.P.dot(pick.U));
+  if (pick.P.lengthSq() < 1e-6) pick.P.set(0, 0, 1).addScaledVector(pick.U, -pick.U.z);
+  pick.P.normalize();
+}
+
 /**
  * o = { facing, pitch, aim(0|1), sprint, gliding, airborne, weapon (name|null), reload (-1 | 0..1) }
  * `facing` is the world angle the character should look/aim at (direction = (sin, cos)).
@@ -3466,39 +4025,76 @@ function animateCharacter(char, dt, o) {
   a.move = approach(a.move, moving || a.turning ? (moving ? 1 : 0.4) : 0, 10, dt);
   a.recoil *= Math.exp(-16 * dt);
   a.crouch = approach(a.crouch || 0, o.crouch ? 1 : 0, 12, dt);
-  const stepRate = (6 + 0.62 * a.speed) * (vf < -0.8 ? -1 : 1);
-  a.phase += dt * stepRate * (moving ? 1 : a.turning ? 0.6 : 0);
+  // landing: a quick dip in the knees (deeper after a longer fall)
+  if (a.wasAir && !o.airborne && !gliding) a.land = Math.min(1, 0.35 + (a.airTime || 0) * 0.55);
+  a.airTime = o.airborne && !gliding ? (a.airTime || 0) + dt : 0;
+  a.wasAir = !!o.airborne && !gliding;
+  a.land = Math.max(0, (a.land || 0) - dt * 3.4);
 
-  // --- legs ---
-  const amp = (0.5 + 0.55 * clamp((a.speed - 2) / 10, 0, 1)) * a.move;
+  // --- the lower body turns towards where it's going (running diagonally or sideways), backpedals when going
+  //     backwards; the upper body keeps facing where it looks / aims ---
+  const moveAng = moving ? Math.atan2(vs, vf) : 0;
+  const back = moving && Math.abs(moveAng) > 1.8;
+  const legYawGoal = clamp(back ? angleDiff(0, moveAng - Math.PI) : moveAng, -0.8, 0.8) * (1 - a.crouch * 0.4);
+  a.legYaw = approach(a.legYaw || 0, moving ? legYawGoal : 0, 9, dt);
+  // steps: cadence grows with speed (≈2 steps a second walking, ≈3 sprinting); one cycle = two steps
+  const sp = a.speed;
+  const cadence = 1.55 + 0.13 * sp - 0.0025 * sp * sp;
+  a.phase += dt * Math.PI * cadence * (back ? -1 : 1) * (moving ? 1 : a.turning ? 0.6 : 0);
+  const run = smooth01((sp - 4.5) / 5) * (1 - a.crouch); // 0 walking … 1 running
+
+  // --- legs: thigh swing, knee bend through the swing (heels kick up when running), a little give in the stance,
+  //     feet rolling heel → toe; hips at the height the standing leg gives them, plus a bounce when running ---
+  const amp = lerp(0.52, 0.8, run) * a.move;
+  const kneeStance = lerp(0.08, 0.3, run), kneeSwing = lerp(0.85, 1.8, run);
   let drop0 = 0, drop1 = 0;
   for (let i = 0; i < 2; i++) {
-    const ph = a.phase + i * Math.PI;
-    let thigh = -Math.sin(ph) * amp;
-    let knee = (0.12 + Math.max(0, Math.cos(ph)) * 0.95) * a.move;
+    const ph = a.phase + i * Math.PI, sn = Math.sin(ph);
+    let thigh = -sn * amp - run * 0.1 * a.move;
+    const swing = Math.pow(Math.max(0, Math.cos(ph - run * 0.5)), 1.3);
+    let knee = (kneeStance + (kneeSwing - kneeStance) * swing) * a.move + 0.04;
+    let foot = -lerp(0.3, 0.5, run) * Math.sin(ph - 0.35) * a.move;
     // crouch: deep knee bend, short steps
-    thigh = lerp(thigh, -0.95 - Math.sin(ph) * amp * 0.45, a.crouch);
+    thigh = lerp(thigh, -0.95 - sn * amp * 0.45, a.crouch);
     knee = lerp(knee, 1.75 + Math.max(0, Math.cos(ph)) * 0.35 * a.move, a.crouch);
+    foot = lerp(foot, 0.1 * sn * a.move, a.crouch);
+    // landing dip
+    thigh -= a.land * 0.45;
+    knee += a.land * 0.9;
+    // in the air: one knee up, the other trailing
     thigh = lerp(thigh, i ? -0.3 : -0.55, a.air);
     knee = lerp(knee, i ? 0.7 : 1.0, a.air);
+    foot = lerp(foot, 0.35, a.air);
     const sway = Math.sin(a.t * 2.2 + i * 1.7);
     thigh = lerp(thigh, 0.1 + sway * 0.06, a.glide);
     knee = lerp(knee, 0.3 + sway * 0.05, a.glide);
+    foot = lerp(foot, 0.5, a.glide);
     rig.legs[i].thigh.rotation.x = thigh;
     rig.legs[i].shin.rotation.x = knee;
+    rig.legs[i].foot = foot;
     const drop = LEG_UP * Math.cos(thigh) + LEG_LOW * Math.cos(thigh + knee);
     if (i) drop1 = drop; else drop0 = drop;
   }
-  rig.hips.position.y = lerp(Math.max(drop0, drop1) + FOOT, HIP_REST, Math.max(a.air, a.glide));
+  const bounce = run * a.move * 0.11 * (0.5 - 0.5 * Math.cos(2 * (a.phase - 0.3)));
+  rig.hips.position.y = lerp(Math.max(drop0, drop1) + FOOT + bounce, HIP_REST, Math.max(a.air, a.glide));
+  // pelvis: turns with the leg that swings forward, dips on the side of the swinging leg; weight shifts when idle
+  const pelvisTwist = Math.sin(a.phase) * lerp(0.1, 0.17, run) * a.move * (1 - a.crouch * 0.6);
+  const pelvisRoll = Math.cos(a.phase) * 0.05 * a.move * (1 - run * 0.4) * (1 - a.crouch);
+  rig.hips.rotation.order = 'YXZ';
+  rig.hips.rotation.set(run * 0.05 * a.move, a.legYaw + pelvisTwist, pelvisRoll);
+  rig.hips.position.x = Math.sin(a.phase) * 0.045 * a.move * (1 - run) + Math.sin(a.t * 0.8) * 0.02 * (1 - a.move) * (1 - a.air);
 
-  // --- spine / head ---
+  // --- spine / head (the spine undoes the pelvis' turn so the chest faces the aim; free arms let the shoulders
+  //     swing against the hips a little) ---
   const sprint = a.sprint * (1 - a.aim);
   const spineYaw = clamp(rel * 0.45, -0.65, 0.65);
   const headYaw = clamp(rel - spineYaw, -1.1, 1.1);
   const lookPitch = clamp(o.pitch, -0.8, 0.8);
-  const spineLean = -lookPitch * 0.22 + 0.1 * a.move + a.crouch * 0.3 + sprint * 0.22 + a.glide * 0.12 + Math.sin(a.t * 1.9) * 0.012 + a.recoil * 0.04;
-  rig.spine.rotation.set(spineLean, spineYaw, clamp(-vs * 0.008 * a.move, -0.1, 0.1));
-  rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5, headYaw, 0);
+  const breathe = Math.sin(a.t * 1.9) * 0.012 * (1 - a.move * 0.5);
+  const spineLean = -lookPitch * 0.22 + lerp(0.06, 0.16, run) * a.move + a.crouch * 0.3 + sprint * 0.2 + a.glide * 0.12 + breathe + a.recoil * 0.04 + a.land * 0.25;
+  const shoulders = -pelvisTwist * 0.7 * (1 - a.aim);
+  rig.spine.rotation.set(spineLean - run * 0.05 * a.move, spineYaw - a.legYaw - pelvisTwist + shoulders, clamp(-vs * 0.008 * a.move, -0.1, 0.1) - pelvisRoll * 0.8);
+  rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5 + Math.sin(a.phase * 2) * 0.02 * run * a.move, headYaw - shoulders * 0.8, 0);
 
   // --- weapon pose ---
   const armed = !!o.weapon && a.glide < 0.55;
@@ -3511,8 +4107,8 @@ function animateCharacter(char, dt, o) {
   a.flash = Math.max(0, a.flash - dt);
   let px = lerp(-0.4, -0.3, a.aim), py = lerp(-0.3, 0.2, a.aim), pz = lerp(0.45, 0.55, a.aim);
   px = lerp(px, -0.32, sprint); py = lerp(py, -0.62, sprint); pz = lerp(pz, 0.3, sprint);
-  const bob = Math.sin(a.phase * 2) * 0.02 * a.move * (1 - a.aim * 0.7);
-  const sway = Math.sin(a.phase) * 0.015 * a.move;
+  const bob = Math.sin(a.phase * 2) * lerp(0.02, 0.035, run) * a.move * (1 - a.aim * 0.7);
+  const sway = Math.sin(a.phase) * lerp(0.015, 0.03, run) * a.move;
   const reload = o.reload ?? -1;
   const rlk = reload >= 0 ? Math.sin(reload * Math.PI) : 0;
   const swap = clamp(o.swap ?? 0, 0, 1);
@@ -3535,33 +4131,49 @@ function animateCharacter(char, dt, o) {
       rig.mount.rotation.set(0.12 + sprint * 0.5 + swap * 0.9, 0, 0);
     }
   } else if (melee) {
-    // pickaxe: carried in the right hand resting over the shoulder; wind-up → strike → recover
-    // at rest it is held in the right hand at the waist, slanting up so its head sits beside the right shoulder
-    // (like Fortnite); a swing pulls it back over the shoulder, brings it down in front and returns
+    // pickaxe, like Fortnite: both hands on the handle, across the body (head up by the left shoulder); each swing
+    // a two-handed chop, alternately from the right shoulder and from the left one, the top hand sliding down to the
+    // bottom one, the chest turning with it (see pickaxePose)
     const s = o.swing ?? -1;
-    const idleRx = -0.28 + sprint * 0.45;
-    let rx = idleRx;
-    if (s >= 0) rx = s < 0.22 ? lerp(idleRx, -1.95, s / 0.22) : s < 0.48 ? lerp(-1.95, 1.75, (s - 0.22) / 0.26) : lerp(1.75, idleRx, (s - 0.48) / 0.52);
-    const strike = s >= 0 && s < 0.6 ? Math.sin(Math.min(1, s / 0.6) * Math.PI) : 0;
-    const raise = s < 0 ? 0 : s < 0.15 ? s / 0.15 : s < 0.62 ? 1 : 1 - (s - 0.62) / 0.38;
-    const idleX = -0.4, idleY = -0.66 + bob * 0.5, idleZ = 0.36;
-    const upX = -0.44, upY = -0.3 + strike * 0.2, upZ = 0.3 + strike * 0.25;
-    rig.mount.position.set(lerp(idleX, upX, raise) + sway, lerp(idleY, upY, raise) + bob - swap * 0.4, lerp(idleZ, upZ, raise));
-    // held straight: the pick's point faces forward, the shaft leans a little out to the right
-    rig.mount.rotation.set(rx + swap * 0.9, 0, lerp(0.22, -0.18, raise));
+    if (s >= 0 && !(a.swingPrev >= 0 && s >= a.swingPrev - 0.05)) a.swingSide = a.swingSide === 1 ? -1 : 1;
+    a.swingPrev = s;
+    pickaxePose(s, a.swingSide || 1, sprint, bob, sway, swap);
+    // the handle (model +y) along U, the pick (+z) along P, the right hand's grip on R
+    _pickX.crossVectors(pick.U, pick.P);
+    _pickM.makeBasis(_pickX, pick.U, pick.P);
+    rig.mount.quaternion.setFromRotationMatrix(_pickM);
+    rig.mount.position.copy(pick.R).addScaledVector(pick.U, -PICK_GRIP_Y * 0.72 * WEAPON_HELD_SCALE);
+    rig.spine.rotation.y += pick.twist;
+    rig.spine.rotation.x += pick.lean;
+    rig.head.rotation.y -= pick.twist * 0.85;
+    rig.head.rotation.x -= pick.lean * 0.6;
   } else {
     rig.mount.position.set(px + sway, py + bob - rlk * 0.28 - swap * 0.45, pz - a.recoil * 0.18);
     rig.mount.rotation.set(sprint * 0.75 + rlk * 0.55 - a.recoil * 0.08 + swap * 0.9, 0, rlk * 0.35);
   }
-  rig.mount.position.multiplyScalar(HAND_REACH);
-  rig.aimPivot.rotation.set(-o.pitch * (1 - sprint * 0.6), rel - spineYaw, 0);
+  if (!melee) rig.mount.position.multiplyScalar(HAND_REACH);
+  // (the pickaxe only follows the look up and down a little: tilted much further, the hands would lose the handle)
+  rig.aimPivot.rotation.set(melee ? -clamp(o.pitch, -0.6, 0.6) * 0.3 : -o.pitch * (1 - sprint * 0.6), (rel - spineYaw) * (melee ? 0.35 : 1), 0);
   rig.aimPivot.updateMatrix();
   rig.mount.updateMatrix();
 
   const grips = weaponGrips[(WEAPONS[o.weapon] || WEAPONS.SIDEARM).model] || weaponGrips.pistol;
-  placeGrip(rig, grips.r, gripTargetR);
-  if (grips.l) placeGrip(rig, grips.l, gripTargetL);
-  else gripTargetL.set(0.36, SHOULDER.y - (ARM_UP + ARM_LOW) * 0.95 + Math.sin(a.phase) * 0.05 * a.move, 0.03 + Math.cos(a.phase) * 0.14 * a.move);
+  if (melee) {
+    // both hands on the handle: the right one at R, the left one further up it
+    gripTargetR.copy(pick.R).applyMatrix4(rig.aimPivot.matrix);
+    gripTargetL.copy(pick.R).addScaledVector(pick.U, pick.sep).applyMatrix4(rig.aimPivot.matrix);
+  } else placeGrip(rig, grips.r, gripTargetR);
+  if (melee) {
+    // (done above)
+  } else if (grips.l) placeGrip(rig, grips.l, gripTargetL);
+  else {
+    // the free arm swings against the left leg (forward with the right one), more forward than back and never behind
+    // the back; running, the elbow bends, the hand comes up and crosses a little towards the middle in front
+    const sn = Math.sin(a.phase), fw = Math.max(0, sn), bk = Math.min(0, sn);
+    const fwdAmp = lerp(0.17, 0.32, run) * a.move, backAmp = lerp(0.12, 0.17, run) * a.move;
+    gripTargetL.set(0.38 - fw * run * 0.1 * a.move - bk * 0.1 * a.move, SHOULDER.y - (ARM_UP + ARM_LOW) * 0.95 + run * 0.3 * a.move + fw * fwdAmp * 0.5 - bk * backAmp * 0.25,
+      0.05 + fw * fwdAmp + bk * backAmp);
+  }
   if (rlk > 0) gripTargetL.lerp(magPouch, rlk * 0.85);
   if (use >= 0 && !drinking) { gripTargetL.x += Math.sin(a.t * 11) * 0.06; gripTargetL.y += Math.cos(a.t * 11) * 0.04; }
   if (a.glide > 0.01) {
@@ -3571,7 +4183,8 @@ function animateCharacter(char, dt, o) {
   // how each hand holds what it holds (used to orient the model's hands)
   if (a.glide > 0.5) { rig.handR = 'glide'; rig.handL = 'glide'; }
   else if (item && grips.l) { rig.handR = 'side'; rig.handL = drinking ? 'relaxed' : 'side'; }
-  else { rig.handR = 'grip'; rig.handL = grips.l && !melee ? (rlk > 0.3 ? 'relaxed' : 'fore') : 'relaxed'; }
+  else if (melee) { rig.handR = 'pick'; rig.handL = 'pick'; }
+  else { rig.handR = 'grip'; rig.handL = grips.l ? (rlk > 0.3 ? 'relaxed' : 'fore') : 'relaxed'; }
   if (char.userData.skin) placeSkinHands(char, gripTargetR, gripTargetL);
   solveArm(rig.arms[0], gripTargetR);
   solveArm(rig.arms[1], gripTargetL);
@@ -4626,13 +5239,17 @@ function syncHud() {
   setText(ui['ammo-count'], weapon.melee ? 'MELEE'
     : weapon.consumable ? (player.using ? `${weapon.label}…` : `×${activeSlot().count} · CLICK TO USE · ${weapon.kind === 'shield' ? `+${weapon.amount} SHIELD` : `+${weapon.amount} HP`}${weapon.cap < 100 ? ` (MAX ${weapon.cap})` : ''}`)
       : player.reloading ? 'RELOADING…' : `${player.ammo} / ${player.reserve} ${AMMO_NAMES[weapon.ammo]}`);
-  setText(ui['weapon-name'], player.build ? `BUILD · ${BUILD_LABELS[player.build]}` : player.weapon);
-  if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · CLICK TO PLACE`);
+  setText(ui['weapon-name'], edit.b ? `EDIT · ${edit.b.label}` : player.build ? `BUILD · ${BUILD_LABELS[player.build]}` : player.weapon);
+  if (edit.b) setText(ui['ammo-count'], !matchMedia('(pointer: fine)').matches ? 'TAP TILES · OK TO CONFIRM' : 'CLICK TILES · G CONFIRM · RIGHT CLICK RESET');
+  else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · CLICK TO PLACE`);
   setHTML(ui['weapon-glyph'], itemIcon(weapon));
   setText(ui['mats-count'], String(player.mats));
   ui['mats-count'].parentElement.classList.toggle('low', player.mats < BUILD_COST);
   for (const el of ui['build-bar'].children) el.classList.toggle('active', el.dataset.build === player.build);
   $('#touch-build').classList.toggle('active', !!player.build);
+  $('#touch-edit').classList.toggle('active', !!edit.b);
+  setText($('#touch-edit'), edit.b ? 'OK' : 'EDIT');
+  ui.hud.classList.toggle('editing', !!edit.b);
   setText($('#touch-build'), player.build ? BUILD_LABELS[player.build] : 'BUILD');
   ui.hud.classList.toggle('building', !!player.build);
   for (const el of hotbarSlots) {
@@ -4822,6 +5439,12 @@ function startMatch(netStart = null) {
     setBotWeapon(bot, 'PICKAXE');
     for (const name of CONSUMABLES) bot.heals[name] = 0;
     bot.skill = bot.mate ? 1.05 : rand(0.85, 1.12);
+    bot.mats = Math.round(rand(60, 140)); // (enough for a few panic walls; more from chests)
+    bot.lastBuild = -99;
+    bot.coverSeen = -99;
+    bot.rush = null;
+    bot.rushNext = 0;
+    bot.fallPeak = null;
     Object.assign(bot, { using: null, noise: null, assist: null, buddy: null, buddyKey: '', retreat: null, revenge: null, lootChest: null, lootScan: rand(0, 2), lastSeen: -99, reloadUntil: 0, swingStart: -9, vy: 0, grounded: true, airborne: false });
     bot.banned.clear();
     bot.dropAt = bot.mate ? Infinity : busRoute.dropIn + 0.6 + (index / (bots.length - 1)) * window + (Math.random() - 0.5) * 0.8;
@@ -4929,7 +5552,7 @@ function finishMatch(won, cause = '', place = null) {
   const placed = place || rivals.size + 1;
   ui['result-place'].textContent = cause === 'leader-left' ? '' : `#${won ? 1 : placed}`;
   ui['result-screen'].classList.toggle('won', !!won && cause !== 'leader-left');
-  ui['result-title'].textContent = cause === 'leader-left' ? 'MATCH ENDED' : won ? (squadGame ? 'SQUAD VICTORY' : matchMode === 'versus' ? 'LAST ONE STANDING' : 'ISLAND CHAMPION') : cause === 'the storm' ? 'LOST TO THE STORM' : 'ELIMINATED';
+  ui['result-title'].textContent = cause === 'leader-left' ? 'MATCH ENDED' : won ? (squadGame ? 'SQUAD VICTORY' : matchMode === 'versus' ? 'LAST ONE STANDING' : 'ISLAND CHAMPION') : cause === 'the storm' ? 'LOST TO THE STORM' : cause === 'fall' ? 'FELL TO YOUR DEATH' : 'ELIMINATED';
   const by = !won && player.killer ? `Eliminated by ${player.killer}. ` : '';
   ui['result-copy'].textContent = cause === 'leader-left' ? 'The squad leader left the match.'
     : won ? `${squadGame ? 'Your squad' : 'You'} outlasted ${matchMode === 'versus' ? 'everyone' : 'the island'}. ${player.eliminations} eliminations.`
@@ -5603,7 +6226,12 @@ function applyPieceDamage(p, amount) {
   if (!p || p.broken) return false;
   p.hp = Math.max(0, p.hp - amount);
   if (p.build) {
-    if (p.hp <= 0) { destroyBuild(p); return true; }
+    if (p.hp <= 0) {
+      const around = buildNeighbors(p);
+      destroyBuild(p);
+      settleBuilds(around); // what hung on it comes down
+      return true;
+    }
     tintBuild(p);
     return false;
   }
@@ -5743,37 +6371,43 @@ function buildPhase(ix, iz, feet) {
 }
 /** Where the piece you're holding would go: in front of you, snapped to the grid. */
 function buildPlan(kind) {
-  const G = BUILD_G, H = BUILD_H;
-  const px = player.pos.x, pz = player.pos.z, feet = player.pos.y;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   const dir = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 0 : 2) : (fz > 0 ? 1 : 3);
+  return buildPlanAt(kind, player.pos.x, player.pos.z, player.pos.y, dir, player.pitch);
+}
+/** The same for anyone standing at (px, pz) with their feet at `feet`, facing grid direction `dir` (the bots too). */
+function buildPlanAt(kind, px, pz, feet, dir, pitch = 0) {
+  const G = BUILD_G, H = BUILD_H;
   const [dx, dz] = DIRS[dir];
   const ix = Math.floor(px / G), iz = Math.floor(pz / G);
   const phase = buildPhase(ix, iz, feet);
-  const level = phase + Math.floor((feet - phase + 0.6) / H) * H;
-  const up = player.pitch > 0.5, down = player.pitch < -0.75;
+  const level = Math.round((phase + Math.floor((feet - phase + 0.6) / H) * H) * 100) / 100; // (rounded like the pieces' own levels)
+  const up = pitch > 0.5, down = pitch < -0.75;
+  // the wall on the far edge (the side you look at) of a cell, at a level
+  const wallOf = (cx, cz, y) => (dir === 0 ? { k: 0, x: cx + 1, z: cz, y, d: 1 } : dir === 2 ? { k: 0, x: cx, z: cz, y, d: 1 }
+    : dir === 1 ? { k: 0, x: cx, z: cz + 1, y, d: 0 } : { k: 0, x: cx, z: cz, y, d: 0 });
+  const on = rampUnder(px, pz, feet), climbing = on && on.spec.d === dir;
   let spec;
   if (kind === 'wall') {
-    // on the edge of the cell you're in, on the side you're looking at (one level up if you look up)
-    const y = level + (up ? H : 0);
-    if (dir === 0) spec = { k: 0, x: ix + 1, z: iz, y, d: 1 };
-    else if (dir === 2) spec = { k: 0, x: ix, z: iz, y, d: 1 };
-    else if (dir === 1) spec = { k: 0, x: ix, z: iz + 1, y, d: 0 };
-    else spec = { k: 0, x: ix, z: iz, y, d: 0 };
+    if (climbing) {
+      // on a ramp, going up it ("/|/|" ramp rush): the wall at the top of this ramp if it isn't there yet,
+      // else the one the next ramp leans on (one cell on, one level up)
+      const own = wallOf(on.spec.x, on.spec.z, on.y0);
+      const nextRamp = buildKeys.has(buildKey({ k: 2, x: on.spec.x + dx, z: on.spec.z + dz, y: on.y0 + H, d: dir }));
+      spec = !nextRamp && !buildKeys.has(buildKey(own)) ? own : wallOf(on.spec.x + dx, on.spec.z + dz, on.y0 + H);
+    } else spec = wallOf(ix, iz, level + (up ? H : 0)); // on the edge of the cell you're in (one level up if you look up)
   } else if (kind === 'floor') {
     // in front of you; over your head if you look up, under your feet if you look down
     if (up) spec = { k: 1, x: ix, z: iz, y: level + H, d: 0 };
     else if (down) spec = { k: 1, x: ix, z: iz, y: level, d: 0 };
     else spec = { k: 1, x: ix + dx, z: iz + dz, y: level, d: 0 };
-  } else {
-    const on = rampUnder(px, pz, feet);
-    if (on && on.spec.d === dir) spec = { k: 2, x: on.spec.x + dx, z: on.spec.z + dz, y: on.y0 + H, d: dir }; // the next one up
-    else {
-      // in your own cell when you're near its back edge (you walk straight onto it), else in the next one
-      const u = (px - (ix * G + G / 2)) * dx + (pz - (iz * G + G / 2)) * dz + G / 2;
-      const here = u < G * 0.35;
-      spec = { k: 2, x: here ? ix : ix + dx, z: here ? iz : iz + dz, y: level, d: dir };
-    }
+  } else if (climbing) spec = { k: 2, x: on.spec.x + dx, z: on.spec.z + dz, y: on.y0 + H, d: dir }; // the next one up
+  else {
+    // in your own cell when you're near its back edge (you walk straight onto it) or when a wall of yours stands
+    // on its far edge (the ramp leans on it, "/|"; you're lifted onto it); else in the next one
+    const u = (px - (ix * G + G / 2)) * dx + (pz - (iz * G + G / 2)) * dz + G / 2;
+    const here = u < G * 0.35 || buildKeys.has(buildKey(wallOf(ix, iz, level)));
+    spec = { k: 2, x: here ? ix : ix + dx, z: here ? iz : iz + dz, y: level, d: dir };
   }
   spec.y = Math.round(spec.y * 100) / 100;
   return spec;
@@ -5789,7 +6423,14 @@ function setBuildMode(kind) {
 }
 function updateBuildGhost() {
   for (const kind of BUILD_KINDS) ghosts[kind].visible = false;
-  if (!player.build) return;
+  // (online, a build of ours the host never confirmed — the message lost, or the host gone — goes, materials back)
+  if (tempBuildSeq && isClient() && Math.floor(matchTime * 2) !== Math.floor((matchTime - 1 / 30) * 2)) {
+    for (const b of builds.values()) {
+      if (b.temp && matchTime - b.sentAt > 5) { destroyBuild(b, false); player.mats = Math.min(MATS_MAX, player.mats + BUILD_COST); syncHud(); }
+    }
+  }
+  updateEdit();
+  if (!player.build || edit.b) return;
   if (state !== 'ground' || !player.alive) { player.build = null; syncHud(); return; }
   const spec = buildPlan(player.build);
   const ghost = ghosts[player.build];
@@ -5801,8 +6442,9 @@ function updateBuildGhost() {
   ghostEdgeMat.color.set(ok ? '#c9ecff' : '#ffc4c4');
 }
 /** Click in build mode: put the piece up (online, the host hands out its id). */
-function tryBuild() {
-  if (!player.build || state !== 'ground' || !player.alive || matchTime - lastBuildAt < 0.12) return;
+function tryBuild(held = false) {
+  // a click builds at once; holding the button keeps building ~11 pieces a second (turbo building)
+  if (!player.build || state !== 'ground' || !player.alive || matchTime - lastBuildAt < (held ? 0.09 : 0.03)) return;
   const spec = buildPlan(player.build);
   if (buildKeys.has(buildKey(spec))) return;
   if (player.mats < BUILD_COST) {
@@ -5813,17 +6455,167 @@ function tryBuild() {
   if (isClient()) {
     const q = ++tempBuildSeq;
     b = createBuild(spec, -q, net.myId);
-    if (b) { b.temp = q; net.hostConn?.open && net.hostConn.send({ t: 'bd', ...spec, q }); }
+    if (b) { b.temp = q; b.sentAt = matchTime; net.hostConn?.open && net.hostConn.send({ t: 'bd', ...spec, q }); }
   } else {
     b = createBuild(spec, nextBuildId++, net.myId || 'me');
     if (b && isOnlineHost()) broadcast({ t: 'bo', id: b.id, ...spec, by: net.myId });
   }
-  if (!b) { if (buildMeshes[BUILD_KINDS[spec.k]].list.length >= BUILD_CAP) showToast('TOO MANY BUILDS STANDING'); return; }
+  if (!b) { if (builds.size >= BUILD_LIMIT) showToast('TOO MANY BUILDS STANDING'); return; }
   lastBuildAt = matchTime;
   player.mats -= BUILD_COST;
+  if (b.type === 'ramp' && liftOntoRamp(player.pos, b)) {
+    // a ramp built where you stand puts you on it (also from under its high end)
+    player.grounded = true;
+    player.jumpVelocity = 0;
+  }
   playTone(260 + spec.k * 60, 0.06, 0.09, 'triangle');
   syncHud();
 }
+/** Someone standing where a ramp was just built goes up onto it (true if they did). */
+function liftOntoRamp(pos, b) {
+  const u = (pos.x - b.cx) * b.ux + (pos.z - b.cz) * b.uz + BUILD_G / 2, v = -(pos.x - b.cx) * b.uz + (pos.z - b.cz) * b.ux;
+  const y = b.y0 + (BUILD_H * clamp(u, 0, BUILD_G)) / BUILD_G;
+  if (!(u > 0 && u < BUILD_G && Math.abs(v) < BUILD_G / 2 && y > pos.y + 0.05 && y < pos.y + BUILD_H + 1)) return false;
+  pos.y = y;
+  return true;
+}
+/** Online: the host's answer to a build (yours or anyone's). */
+
+/* ---------- editing builds: a 3×3 grid on the piece, click (or drag) the tiles to knock out, G to confirm ---------- */
+const edit = { b: null, mask: 0, hover: -1, dragTo: null, aimWas: false };
+const editOverlays = {};
+const editColors = { keep: new THREE.Color('#59b8ff'), gone: new THREE.Color('#ff5a5a') };
+function editOverlay(type) {
+  if (editOverlays[type]) return editOverlays[type];
+  const group = new THREE.Group();
+  group.matrixAutoUpdate = false;
+  group.renderOrder = 5;
+  group.visible = false;
+  group.tiles = [];
+  for (const box of tileBoxes(type, 0)) {
+    const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+    // a little inside the tile in its plane, a little proud of the piece across it
+    if (type === 'wall') { size.x -= 0.16; size.y -= 0.16; size.z = 0.62; } else { size.x -= 0.16; size.z -= 0.16; size.y = 0.62; mid.y = type === 'floor' ? -0.12 : -0.15; }
+    const mat = new THREE.MeshBasicMaterial({ color: editColors.keep, transparent: true, opacity: 0.22, depthWrite: false });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat);
+    mesh.position.copy(mid);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: '#d6f0ff', transparent: true, opacity: 0.9 }));
+    mesh.add(edges);
+    mesh.tile = box.tile;
+    mesh.edges = edges;
+    group.add(mesh);
+    group.tiles.push(mesh);
+  }
+  scene.add(group);
+  return (editOverlays[type] = group);
+}
+const myOwnerId = () => net.myId || 'me';
+/** The square the edit grid covers (a bit thicker than the piece, so aiming at it from close by still finds it). */
+const editHoverBox = Object.fromEntries(BUILD_KINDS.map((k) => {
+  const box = BUILD_BOX[k].clone();
+  if (k === 'wall') { box.min.z -= 0.4; box.max.z += 0.4; } else { box.min.y -= 0.4; box.max.y += 0.4; }
+  return [k, box];
+}));
+/** Your builds (online: your squad's; in Versus only your own). */
+const canEdit = (b) => !!b && builds.has(b.id) && !b.temp && editAllowed(b, myOwnerId());
+/** Who may edit a build: in Versus only whoever built it; in a squad game the squad's (yours, your friends', your AI teammates'), not the enemy bots'. */
+function editAllowed(b, who) {
+  if (matchMode === 'versus') return b.owner === who;
+  return !String(b.owner).startsWith('bot:') || b.owner === 'bot:0';
+}
+const editRay = new THREE.Raycaster();
+function aimRay(far) {
+  camera.updateMatrixWorld();
+  editRay.setFromCamera(screenCenter, camera);
+  const origin = editRay.ray.origin, dir = editRay.ray.direction;
+  tmpC.set(player.pos.x, player.pos.y + eyeHeight(), player.pos.z).sub(origin);
+  origin.addScaledVector(dir, Math.max(0, tmpC.dot(dir)));
+  editRay.far = far;
+  return editRay;
+}
+/** The build under the crosshair within reach (its whole square counts, holes too), or null. */
+function editTarget() {
+  const rc = aimRay(9);
+  const map = occluderHit(rc, false, false);
+  const hit = buildRayHit(rc.ray, map ? map.distance : rc.far, true);
+  return hit ? hit.piece : null;
+}
+function startEdit() {
+  if (state !== 'ground' || !player.alive || edit.b) return;
+  const b = editTarget();
+  if (!b) { showToast('AIM AT A BUILD TO EDIT IT'); return; }
+  if (!canEdit(b)) { showToast(b.temp ? 'ONE MOMENT…' : "YOU CAN ONLY EDIT YOUR OWN BUILDS"); return; }
+  edit.b = b;
+  edit.mask = b.mask;
+  edit.hover = -1;
+  edit.dragTo = null;
+  edit.aimWas = aimHeld;
+  cancelUse();
+  cancelReload();
+  player.aiming = false;
+  playTone(720, 0.04, 0.05, 'triangle');
+  syncHud();
+}
+function closeEdit() {
+  if (!edit.b) return;
+  const overlay = editOverlays[edit.b.type];
+  if (overlay) overlay.visible = false;
+  edit.b = null;
+  syncHud();
+}
+/** G again: the tiles you picked go. */
+function confirmEdit() {
+  const b = edit.b;
+  if (!b) return;
+  if (edit.mask === ALL_TILES) { showToast('KEEP AT LEAST ONE TILE'); playTone(150, 0.05, 0.05, 'square'); return; }
+  if (edit.mask !== b.mask && builds.has(b.id)) {
+    editBuild(b, edit.mask);
+    if (isClient()) net.hostConn?.open && net.hostConn.send({ t: 'be', i: b.id, m: edit.mask });
+    else if (isOnlineHost()) broadcast({ t: 'be', i: b.id, m: edit.mask });
+    playTone(520, 0.06, 0.08, 'triangle');
+  }
+  closeEdit();
+}
+/** A click in edit mode: the tile under the crosshair flips (and holding the button, every tile you sweep over follows). */
+function editClick() {
+  if (!edit.b || edit.hover < 0) return;
+  const bit = 1 << edit.hover, gone = !(edit.mask & bit);
+  edit.mask = gone ? edit.mask | bit : edit.mask & ~bit;
+  edit.dragTo = gone;
+  playTone(gone ? 380 : 560, 0.03, 0.05, 'triangle');
+}
+function updateEdit() {
+  const b = edit.b;
+  if (!b) return;
+  if (!builds.has(b.id) || state !== 'ground' || !player.alive || Math.hypot(b.cx - player.pos.x, b.cz - player.pos.z) > 15) { closeEdit(); return; }
+  const overlay = editOverlay(b.type);
+  overlay.visible = true;
+  overlay.matrix.copy(b.test);
+  overlay.matrixWorldNeedsUpdate = true;
+  overlay.updateMatrixWorld(true);
+  // which tile the crosshair is on (where the ray meets the piece's square, in its own plane: no gaps between tiles)
+  edit.hover = -1;
+  _bRay.copy(aimRay(14).ray).applyMatrix4(b.inv);
+  const box = editHoverBox[b.type];
+  if (_bRay.intersectBox(box, _bPoint) && _bRay.origin.distanceTo(_bPoint) < 14) {
+    const { a0, A, b0, B } = tileSpan(b.type), along = b.type === 'wall' ? _bPoint.y : _bPoint.z;
+    const i = clamp(Math.floor(((_bPoint.x - a0) / A) * 3), 0, 2), j = clamp(Math.floor(((along - b0) / B) * 3), 0, 2);
+    edit.hover = j * 3 + i;
+  }
+  if (!fireHeld) edit.dragTo = null;
+  else if (edit.dragTo !== null && edit.hover >= 0) edit.mask = edit.dragTo ? edit.mask | (1 << edit.hover) : edit.mask & ~(1 << edit.hover);
+  // right click: everything back
+  if (aimHeld && !edit.aimWas) edit.mask = 0;
+  edit.aimWas = aimHeld;
+  for (const mesh of overlay.tiles) {
+    const gone = (edit.mask >> mesh.tile) & 1, hover = mesh.tile === edit.hover;
+    mesh.material.color.copy(gone ? editColors.gone : editColors.keep);
+    mesh.material.opacity = (gone ? 0.5 : 0.22) + (hover ? 0.2 : 0);
+    mesh.edges.material.color.set(gone ? '#ffb3b3' : '#d6f0ff');
+    mesh.edges.material.opacity = gone ? 0.45 : 0.9;
+  }
+}
+
 /** Online: the host's answer to a build (yours or anyone's). */
 function receiveBuild(msg) {
   const spec = { k: msg.k, x: msg.x, z: msg.z, y: msg.y, d: msg.d };
@@ -5921,10 +6713,11 @@ function bumpMats(gain) {
   el.classList.add('gain');
 }
 
-function tryShoot() {
+function tryShoot(held = false) {
   if (!player.alive || state !== 'ground' || player.reloading || mapOpen) return;
   if (matchTime - player.swapStart < 0.3) return;
-  if (player.build) { tryBuild(); return; }
+  if (edit.b) { editClick(); return; }
+  if (player.build) { tryBuild(held); return; }
   const weapon = WEAPONS[player.weapon];
   if (weapon.consumable) { startUse(); return; }
   if (weapon.melee) { swingPickaxe(); return; }
@@ -6020,11 +6813,16 @@ function tryShoot() {
 /* =====================================================================
    Damage
    ===================================================================== */
+// falls: up to 13 m (two storeys of builds and a bit) are free, then 5 health a metre (about 33 m kills from full)
+const FALL_SAFE = 13, FALL_RATE = 5;
+function fallDamage(drop) {
+  return drop > FALL_SAFE ? Math.round((drop - FALL_SAFE) * FALL_RATE) : 0;
+}
 function damagePlayer(amount, source = 'bot', by = '', byName = '') {
   if (!player.alive || player.god) return;
   if (source === 'player' && matchMode !== 'versus') return;
-  // the storm ignores shields and goes straight for health (like Fortnite)
-  const shieldDamage = source === 'the storm' ? 0 : Math.min(player.shield, amount);
+  // the storm and falls ignore shields and go straight for health (like Fortnite)
+  const shieldDamage = source === 'the storm' || source === 'fall' ? 0 : Math.min(player.shield, amount);
   player.shield -= shieldDamage;
   player.health = Math.max(0, player.health - (amount - shieldDamage));
   ui['damage-flash'].classList.remove('flash');
@@ -6060,17 +6858,205 @@ function killBot(bot, byPlayer = false) {
   syncHud();
 }
 
-function damageBot(bot, amount, byPlayer = false, from = null) {
+function damageBot(bot, amount, byPlayer = false, from = null, healthOnly = false) {
   // getting shot makes a bot look for (and go after) whoever did it
   if (from) {
     bot.scan = Math.min(bot.scan, 0.05);
     if (!bot.enemy) bot.noise = { x: from.x, z: from.z, until: matchTime + 9 };
   }
-  const absorbed = Math.min(bot.shield || 0, amount);
+  const absorbed = healthOnly ? 0 : Math.min(bot.shield || 0, amount);
   bot.shield = (bot.shield || 0) - absorbed;
   bot.health -= amount - absorbed;
   if (bot.health <= 0) { killBot(bot, byPlayer); return true; }
+  if (from) botPanicBuild(bot, from);
   return false;
+}
+
+/**
+ * Shot at, a bot sometimes builds cover like a player would: a wall between it and the shooter, a ramp leaning on
+ * that wall (it ends up on top), or — hurt — a box of four walls. Its materials run out (chests give more).
+ */
+function botPanicBuild(bot, from) {
+  if (bot.status !== 'alive' || !bot.grounded || isClient() || bot.rush || (bot.mats || 0) < BUILD_COST) return;
+  if (matchTime - (bot.lastBuild ?? -99) < 3.6 / bot.skill) return;
+  const dx = from.x - bot.pos.x, dz = from.z - bot.pos.z, dist = Math.hypot(dx, dz);
+  if (dist < 5 || dist > 140 || Math.random() > (bot.health < 50 ? 0.7 : 0.42)) return;
+  bot.lastBuild = matchTime;
+  const G = BUILD_G, H = BUILD_H, ix = Math.floor(bot.pos.x / G), iz = Math.floor(bot.pos.z / G), feet = bot.pos.y;
+  const dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 0 : 2) : (dz > 0 ? 1 : 3);
+  const phase = buildPhase(ix, iz, feet);
+  const level = Math.round((phase + Math.floor((feet - phase + 0.6) / H) * H) * 100) / 100;
+  const wallTo = (d) => (d === 0 ? { k: 0, x: ix + 1, z: iz, y: level, d: 1 } : d === 2 ? { k: 0, x: ix, z: iz, y: level, d: 1 }
+    : d === 1 ? { k: 0, x: ix, z: iz + 1, y: level, d: 0 } : { k: 0, x: ix, z: iz, y: level, d: 0 });
+  const r = Math.random(), plan = [wallTo(dir)];
+  if (bot.health < 55 && r < 0.4) plan.push(wallTo((dir + 1) % 4), wallTo((dir + 2) % 4), wallTo((dir + 3) % 4)); // a box
+  else if (r < 0.45) plan.push({ k: 2, x: ix, z: iz, y: level, d: dir }); // "/|": up onto a ramp behind the wall
+  let made = 0;
+  for (const spec of plan) {
+    if (bot.mats < BUILD_COST) break;
+    const b = createBuild(spec, nextBuildId++, `bot:${bot.team}`);
+    if (!b) continue;
+    bot.mats -= BUILD_COST;
+    made++;
+    if (isOnlineHost()) broadcast({ t: 'bo', id: b.id, ...spec, by: b.owner });
+  }
+  if (made) {
+    const d = Math.hypot(bot.pos.x - player.pos.x, bot.pos.z - player.pos.z);
+    if (d < 70) playTone(280, 0.06, 0.08 * (1 - d / 70), 'triangle');
+  }
+}
+
+/** A bot puts up a piece of its own (host / offline); false if it can't (no materials, or no room there). */
+function botBuild(bot, spec) {
+  if ((bot.mats || 0) < BUILD_COST) return false;
+  if (buildKeys.has(buildKey(spec))) return true;
+  const b = createBuild(spec, nextBuildId++, `bot:${bot.team}`);
+  if (!b) return false;
+  bot.mats -= BUILD_COST;
+  bot.lastBuild = matchTime;
+  if (b.type === 'ramp' && liftOntoRamp(bot.pos, b)) { bot.vy = 0; bot.grounded = true; }
+  if (isOnlineHost()) broadcast({ t: 'bo', id: b.id, ...spec, by: b.owner });
+  const d = Math.hypot(bot.pos.x - player.pos.x, bot.pos.z - player.pos.z);
+  if (d < 60) playTone(260 + spec.k * 60, 0.05, 0.07 * (1 - d / 60), 'triangle');
+  return true;
+}
+
+/**
+ * Ramp rush: someone up on builds or on a roof, out of reach on foot. A bot with the materials runs at them building
+ * ramps one level up at a time (with a wall under each when it has plenty: "/|/|"), then a floor or two across to
+ * them, and fights from up there — like a player would, instead of shooting at their builds from below.
+ */
+function botMayRush(bot, enemy, dist) {
+  if (bot.rush || !bot.grounded || bot.frozen || bot.using || isClient() || matchTime < (bot.rushNext || 0)) return false;
+  if ((bot.mats || 0) < BUILD_COST * 3 || matchTime - (bot.lastBuild ?? -99) < 1) return false;
+  const dy = enemy.pos.y - bot.pos.y;
+  if (dy < 4.5 || dy > BUILD_H * 7 || dist < 3 || dist > 55) return false;
+  bot.rushNext = matchTime + rand(1.5, 3);
+  // only for someone up on something (builds, a roof, a tower) — a hill you just walk up
+  if (enemy.pos.y - terrainY(enemy.pos.x, enemy.pos.z) < 3.5) return false;
+  if (houseAt(bot.pos.x, bot.pos.z, bot.pos.y + 0.5) || houseAt(enemy.pos.x, enemy.pos.z, enemy.pos.y + 0.5)) return false;
+  if (Math.random() > 0.3 + 0.55 * bot.smart) return false;
+  const dx = enemy.pos.x - bot.pos.x, dz = enemy.pos.z - bot.pos.z;
+  const dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 0 : 2) : (dz > 0 ? 1 : 3);
+  const [ux, uz] = DIRS[dir];
+  // the way up has to be clear of the map: nothing (a house, its roof) where the ramps would go
+  const along = dx * ux + dz * uz, slope = BUILD_H / BUILD_G;
+  for (let t = 2; t < along - 3; t += 2.5) {
+    const x = bot.pos.x + ux * t, z = bot.pos.z + uz * t, y = bot.pos.y + Math.min(dy, t * slope);
+    if (houseAt(x, z, y + 1) || mapGround(x, z, y + 2.5) > y + 1.2) return false;
+  }
+  // up the column of cells they're in (lined up first if it's off to the side), so it comes out right next to them
+  const G = BUILD_G, col = dir % 2 === 0 ? Math.floor(enemy.pos.z / G) : Math.floor(enemy.pos.x / G);
+  const myCol = dir % 2 === 0 ? Math.floor(bot.pos.z / G) : Math.floor(bot.pos.x / G);
+  if (Math.abs(col - myCol) > 3) return false;
+  const need = Math.ceil((dy - 0.8) / BUILD_H); // ramps (one cell each) to get level with them
+  bot.rush = { target: enemy, dir, col, need, phase: rushRoom(bot, enemy, dir) > need && col === myCol ? 'climb' : 'back', since: matchTime, until: matchTime + 20,
+    backUntil: matchTime + 4.5, bestY: bot.pos.y, upAt: matchTime, nextAt: matchTime, walls: bot.mats >= 80 && bot.smart > 0.35 };
+  bot.detour = 0;
+  return true;
+}
+/** Whole cells between a bot and its target along a grid direction (the ramps have to fit in before them). */
+function rushRoom(bot, enemy, dir) {
+  const G = BUILD_G;
+  return dir === 0 ? Math.floor(enemy.pos.x / G) - Math.floor(bot.pos.x / G) : dir === 2 ? Math.floor(bot.pos.x / G) - Math.floor(enemy.pos.x / G)
+    : dir === 1 ? Math.floor(enemy.pos.z / G) - Math.floor(bot.pos.z / G) : Math.floor(bot.pos.z / G) - Math.floor(enemy.pos.z / G);
+}
+function endRush(bot, wait = 5, why = '') {
+  bot.rush = null;
+  bot.rushWhy = why; // (for the tests)
+  bot.rushNext = matchTime + wait;
+}
+/** One frame of a ramp rush: where to go (sets bot.rushDir) and what to build. Returns false once it's over. */
+function botRushStep(bot, enemy, dt) {
+  const r = bot.rush, G = BUILD_G, [ux, uz] = DIRS[r.dir];
+  if (enemy && enemy !== r.target && r.phase !== 'hold') r.target = enemy;
+  const t = r.target;
+  const alive = t === player ? player.alive && state === 'ground' : t.remoteId ? t.alive && !t.left : t.status === 'alive';
+  if (!alive || matchTime - bot.lastSeen > 5 || ((bot.mats || 0) < BUILD_COST && r.phase !== 'hold') || matchTime > r.until) { endRush(bot, 5, 'lost'); return false; }
+  enemy = t;
+  if (bot.pos.y > r.bestY + 0.4) { r.bestY = bot.pos.y; r.upAt = matchTime; }
+  const ahead = (enemy.pos.x - bot.pos.x) * ux + (enemy.pos.z - bot.pos.z) * uz;
+  const dy = enemy.pos.y - bot.pos.y;
+  if (!bot.grounded && bot.vy < -7) { endRush(bot, 6, 'fell'); return false; } // knocked off (a ramp shot away)
+  const chopping = matchTime - (bot.buildHitAt || -9) < 0.9; // (knocking down a build in the way)
+  if (chopping) r.upAt = matchTime;
+  // across to their column of cells / how far from its middle
+  const lat = (r.col + 0.5) * G - (r.dir % 2 === 0 ? bot.pos.z : bot.pos.x);
+  const room = rushRoom(bot, t, r.dir) > r.need;
+  if (r.phase === 'back') {
+    // too close to get up in time, or off to the side: back off / step across first, to line the ramps up
+    if (room && Math.abs(lat) < 1.5) { r.phase = 'climb'; r.upAt = matchTime; }
+    else if (matchTime > r.backUntil || (bot.stuck > 0.5 && !chopping)) { endRush(bot, 5, 'no room'); return false; }
+  }
+  if (r.phase === 'climb') {
+    if (dy < 0.8) { r.phase = 'hold'; r.holdUntil = matchTime + rand(4, 7); } // (level with them already)
+    else if (ahead < -G || matchTime - r.upAt > 2.6 || (bot.stuck > 0.5 && !chopping)) { endRush(bot, 5, 'stalled'); return false; } // ran past them, or not getting any higher
+  }
+  if (r.phase === 'bridge') {
+    // (it may still be walking up its last ramps: then it ends like the climb, when it stops getting higher)
+    if ((dy > 2 && (matchTime - r.upAt > 2.6 || (bot.stuck > 0.5 && !chopping))) || matchTime > r.bridgeUntil) { endRush(bot, 3, 'bridge'); return false; }
+    if (dy < 2 && (ahead < G * 0.9 || (bot.stuck > 0.5 && !chopping))) { r.phase = 'hold'; r.holdUntil = matchTime + rand(4, 7); }
+  }
+  if (r.phase === 'hold') {
+    // up there with them: stand and fight (strafing about would walk it off the edge)
+    bot.rushDir = null;
+    if (matchTime > r.holdUntil || dy > 3 || dy < -6) { endRush(bot, 3, 'held'); return false; }
+    return true;
+  }
+  // along its line of cells, kept in the middle of the column
+  const side = clamp(lat * 0.6, r.phase === 'back' ? -1 : -0.7, r.phase === 'back' ? 1 : 0.7);
+  const fwd = r.phase === 'back' ? (room ? 0 : -1) : 1;
+  bot.rushDir = r.dir % 2 === 0 ? [ux * fwd, side] : [side, uz * fwd];
+  if (r.phase === 'back') return true;
+  // the ramps go one after the other up its column, the next one put up as soon as it reaches the cell of the last
+  // (a whole cell ahead of it, however low the frame rate)
+  const feet = bot.pos.y, H = BUILD_H;
+  const along = (cx, cz) => (r.dir === 0 ? cx : r.dir === 2 ? -cx : r.dir === 1 ? cz : -cz);
+  const ready = matchTime >= r.nextAt;
+  const done = () => { r.nextAt = matchTime + 0.1 + 0.16 / bot.skill; return true; };
+  const lvl = (y) => Math.round(y * 100) / 100;
+  if (!r.last) {
+    // the first ramp — or the one it's already on, going the right way
+    const on = rampUnder(bot.pos.x, bot.pos.z, feet);
+    if (on && on.spec.d === r.dir) { r.last = { x: on.spec.x, z: on.spec.z, y: on.y0 }; return true; }
+    if (!bot.grounded || !ready) return true;
+    if (r.walls) {
+      // "/|": the wall first, then the ramp leaning on it in this very cell (it's lifted onto it)
+      const wall = buildPlanAt('wall', bot.pos.x, bot.pos.z, feet, r.dir, 0);
+      if (!buildKeys.has(buildKey(wall))) { if (!botBuild(bot, wall)) r.walls = false; return done(); }
+    }
+    const ramp = buildPlanAt('ramp', bot.pos.x, bot.pos.z, feet, r.dir, 0);
+    if (!botBuild(bot, ramp)) { endRush(bot, 5, 'no first ramp'); return false; }
+    r.last = { x: ramp.x, z: ramp.z, y: ramp.y };
+    return done();
+  }
+  const L = r.last, top = lvl(L.y + H);
+  const reached = along(Math.floor(bot.pos.x / G), Math.floor(bot.pos.z / G)) >= along(L.x, L.z);
+  // its last ramp comes out level with them (a metre below is fine: a step up): no more ramps, floors across instead
+  if (r.phase === 'climb' && top + 0.05 >= t.pos.y - RAMP_STEP) { r.phase = 'bridge'; r.bridgeUntil = matchTime + 9; r.topY = top; }
+  if (r.phase === 'bridge') {
+    if (!reached) return true;
+    const spec = { k: 1, x: L.x + ux, z: L.z + uz, y: r.topY, d: 0 };
+    r.last = { x: spec.x, z: spec.z, y: lvl(r.topY - H) };
+    // (something to step onto there already — their floor, a roof — no floor of its own)
+    const cx = (spec.x + 0.5) * G, cz = (spec.z + 0.5) * G;
+    if (buildKeys.has(buildKey(spec)) || Math.abs(groundAt(cx, cz, spec.y + RAMP_STEP) - spec.y) < RAMP_STEP) return true;
+    if (!botBuild(bot, spec)) { r.phase = 'hold'; r.holdUntil = matchTime + rand(3, 6); }
+    return done();
+  }
+  if (reached) {
+    const spec = { k: 2, x: L.x + ux, z: L.z + uz, y: top, d: r.dir };
+    if (!buildKeys.has(buildKey(spec)) && !botBuild(bot, spec)) { endRush(bot, 5, 'no ramp'); return false; }
+    r.last = { x: spec.x, z: spec.z, y: spec.y };
+    return done();
+  }
+  if (r.walls && ready && bot.mats >= BUILD_COST * 2) {
+    // the wall under the top of its last ramp ("/|/|"), when there are materials to spare
+    const wall = r.dir === 0 ? { k: 0, x: L.x + 1, z: L.z, y: L.y, d: 1 } : r.dir === 2 ? { k: 0, x: L.x, z: L.z, y: L.y, d: 1 }
+      : r.dir === 1 ? { k: 0, x: L.x, z: L.z + 1, y: L.y, d: 0 } : { k: 0, x: L.x, z: L.z, y: L.y, d: 0 };
+    if (!buildKeys.has(buildKey(wall))) { botBuild(bot, wall); return done(); }
+  }
+  return true;
 }
 
 /* =====================================================================
@@ -6217,6 +7203,7 @@ function landBot(bot) {
   bot.landedAt = matchTime;
   bot.glider.visible = false;
   bot.pos.y = groundAt(bot.pos.x, bot.pos.z, bot.pos.y);
+  bot.fallPeak = bot.pos.y;
   bot.vy = 0;
   bot.stuck = 0;
   bot.detour = 0;
@@ -6338,7 +7325,7 @@ function sightLine(a, b) {
   losRay.far = distance - 0.6;
   if (occluderHit(losRay, true, false)) return 2;
   if (!buildOcc.size) return 0;
-  const hit = occluderHit(losRay, false, true);
+  const hit = buildRayHit(losRay.ray, losRay.far);
   sightLine.build = hit ? hit.piece : null;
   if (hit) sightLine.point.copy(hit.point);
   return hit ? 1 : 0;
@@ -6433,6 +7420,22 @@ function botSwing(bot, enemy, distance) {
 
 function botShoot(bot, enemy, distance) {
   if (bot.stats.melee) { botSwing(bot, enemy, distance); return; }
+  // every bullet checks its path: walls (castle walls included), rocks and trees stop it; builds take the bullets
+  const sight = sightLine(bot.pos, enemy.pos);
+  if (sight === 1 && sightLine.build && sightLine.build.owner === `bot:${bot.team}`) {
+    // its own (or its team's) cover in the way: no shot; it stays behind it a moment (heal, reload), then pickaxes
+    // out of it (close by) or, still stuck after a while, shoots it down like any build
+    if (matchTime - (bot.coverSeen ?? -99) > 1.5) bot.coverSince = matchTime; // (a new spell behind cover)
+    bot.coverSeen = matchTime;
+    const behind = matchTime - bot.coverSince;
+    if (behind > 2.5 && Math.hypot(sightLine.point.x - bot.pos.x, sightLine.point.z - bot.pos.z) < 6) {
+      bot.swingStart = matchTime;
+      hitPiece(sightLine.build, PICKAXE_PIECE_DAMAGE * 3, sightLine.point);
+      bot.coverSince = matchTime;
+      return;
+    }
+    if (behind < 3.5) return;
+  }
   if (enemy === player || enemy.remoteId || enemy.mate) callSquad(bot.pos.x, bot.pos.z);
   fireFx(bot.mesh);
   muzzleWorld(bot.mesh, bot.held, tmpA);
@@ -6451,8 +7454,6 @@ function botShoot(bot, enemy, distance) {
   if (bot.airborne) chance *= 0.8;
   chance *= bot.skill;
   if (!isPlayer && !isFriend) chance *= 0.65;
-  // every bullet checks its path: walls (castle walls included), rocks and trees stop it; builds take the bullets
-  const sight = sightLine(bot.pos, enemy.pos);
   const clear = sight === 0;
   if (sight === 2) bot.scan = 0; // look again for a target it can actually see
   const build = sight === 1 ? sightLine.build : null;
@@ -6582,6 +7583,7 @@ function botOpenChest(bot, chest) {
     }
   }
   bot.magLeft = bot.stats.mag;
+  bot.mats = Math.min(MATS_MAX, (bot.mats || 0) + 30); // (materials too, for cover)
   bot.lootChest = null;
   const d = Math.hypot(player.pos.x - chest.position.x, player.pos.z - chest.position.z);
   if (d < 45 && state === 'ground') playTone(660, 0.1, 0.05 * (1 - d / 45), 'triangle');
@@ -6882,7 +7884,19 @@ function updateBots(dt) {
         if (bot.grounded && !bot.frozen && Math.random() < chance && !houseAt(bot.pos.x, bot.pos.z, bot.pos.y + 0.5)) { bot.vy = 8.6; bot.grounded = false; }
       };
       let strafing = false;
-      if (bot.detour > 0) {
+      if (bot.rush && !botRushStep(bot, enemy, dt)) bot.rushDir = null;
+      if (bot.rush) {
+        // ramp rush (see botRushStep): straight on up its ramps, then across; at the top, stand and fight
+        if (bot.rushDir) {
+          dirX = bot.rushDir[0]; dirZ = bot.rushDir[1];
+          speed = bot.rush.phase === 'bridge' ? 7 : bot.rush.phase === 'back' ? 8 : 8.6;
+          if (bot.rush.phase === 'back' && enemy) { engaged = true; bot.facing = Math.atan2(enemy.pos.x - bot.pos.x, enemy.pos.z - bot.pos.z); }
+          else bot.facing = Math.atan2(DIRS[bot.rush.dir][0], DIRS[bot.rush.dir][1]);
+        } else {
+          speed = 0;
+          fight();
+        }
+      } else if (bot.detour > 0) {
         bot.detour -= dt;
         dirX = bot.detourTarget.x - bot.pos.x; dirZ = bot.detourTarget.z - bot.pos.z;
         speed = 6.5;
@@ -6935,10 +7949,15 @@ function updateBots(dt) {
         const near = st.shotgun ? 3.5 : st.range * 0.22, far = st.shotgun ? 8 : st.range * 0.55;
         bot.strafeT -= dt;
         if (bot.strafeT <= 0) { bot.strafeT = rand(0.3, 1.0); bot.strafeDir = Math.random() < 0.5 ? -1 : 1; }
-        if (st.melee) {
+        const perched = bot.pos.y - terrainY(bot.pos.x, bot.pos.z) > 4 && !houseAt(bot.pos.x, bot.pos.z, bot.pos.y + 0.5);
+        if (botMayRush(bot, enemy, enemyDistance)) {
+          speed = 0; // (from the next frame on: the rush)
+        } else if (st.melee) {
           // pickaxe: run straight at them and swing
           steer(enemy.pos.x, enemy.pos.z, enemy.pos.y);
           speed = enemyDistance > 2.2 ? 9 : 0;
+        } else if (perched && enemyDistance < st.range * 0.92) {
+          speed = 0; // up on builds or a roof: stay put and shoot (strafing would walk it off the edge)
         } else if (enemyDistance > st.range * 0.92) {
           steer(enemy.pos.x, enemy.pos.z, enemy.pos.y);
           speed = 8.4;
@@ -6950,7 +7969,7 @@ function updateBots(dt) {
           speed = st.shotgun ? 7.8 : 6.6;
           strafing = true;
         }
-        tryJump(0.6);
+        if (!perched) tryJump(0.6);
         botTrigger(bot, enemy, enemyDistance, dt);
       } else if (bot.retreat && matchTime < bot.retreat.until) {
         steer(bot.retreat.x, bot.retreat.z);
@@ -6987,13 +8006,16 @@ function updateBots(dt) {
       const progressed = Math.hypot(bot.pos.x - startX, bot.pos.z - startZ);
       if (len > 0.01 && progressed < speed * dt * 0.35) bot.stuck += dt;
       else bot.stuck = Math.max(0, bot.stuck - dt * 0.5);
-      const blocker = bot.stuck > 0.3 && builds.size && len > 0.01 && matchTime - (bot.buildHitAt || 0) > 0.55 ? buildAhead(bot, dirX / len, dirZ / len) : null;
+      let blocker = bot.stuck > 0.3 && builds.size && len > 0.01 && matchTime - (bot.buildHitAt || 0) > 0.55 ? buildAhead(bot, dirX / len, dirZ / len) : null;
+      if (blocker && bot.rush && blocker.piece.type === 'ramp' && blocker.piece.owner === `bot:${bot.team}`) blocker = null; // (its own way up)
       if (blocker) {
         // a build in the way: pickaxe it down
         bot.buildHitAt = matchTime;
         bot.swingStart = matchTime;
         hitPiece(blocker.piece, PICKAXE_PIECE_DAMAGE, blocker.point);
         bot.stuck = 0.3;
+      } else if (bot.rush) {
+        // (a rush deals with getting stuck itself)
       } else if (strafing && bot.stuck > 0.25) {
         // strafing into a wall: just go the other way
         bot.strafeDir *= -1;
@@ -7043,8 +8065,19 @@ function updateBots(dt) {
         bot.pos.y = ground;
         bot.vy = 0;
       }
+      const wasGrounded = bot.grounded;
       bot.grounded = bot.pos.y <= ground + 0.05 && bot.vy <= 0;
       bot.airborne = bot.pos.y > ground + 0.4;
+      // fall damage: measured from the highest point of the fall
+      if (!bot.grounded) bot.fallPeak = Math.max(bot.fallPeak ?? bot.pos.y, bot.pos.y);
+      else {
+        const hurt = !wasGrounded ? fallDamage((bot.fallPeak ?? bot.pos.y) - bot.pos.y) : 0;
+        bot.fallPeak = bot.pos.y;
+        if (hurt && !isClient()) {
+          bot.lastFall = { at: matchTime, amount: hurt };
+          if (damageBot(bot, hurt, false, null, true)) continue;
+        }
+      }
     }
     bot.aiming = engaged;
     bot.sprinting = moving && !engaged && speed >= 7.8;
@@ -7194,6 +8227,7 @@ function updatePlayer(dt) {
     if (player.pos.y <= groundAt(player.pos.x, player.pos.z, player.pos.y) + 0.15) {
       state = 'ground';
       player.pos.y = groundAt(player.pos.x, player.pos.z, player.pos.y);
+      player.fallPeak = player.pos.y;
       player.jumpVelocity = 0;
       player.grounded = true;
       player.crouching = false;
@@ -7222,8 +8256,16 @@ function updatePlayer(dt) {
   if (wantsMove) {
     direction.normalize();
     const speed = moveSpeed * (player.aiming ? 0.62 : 1) * (sprint ? 1.45 : 1) * (player.crouching ? 0.5 : 1) * (player.using ? 0.45 : 1);
-    player.pos.x += direction.x * speed * dt;
-    player.pos.z += direction.z * speed * dt;
+    // in short steps when the frame rate is low, so a big step can't carry you through a thin wall
+    const dist = speed * dt, steps = Math.max(1, Math.ceil(dist / 0.45));
+    for (let i = 0; i < steps; i++) {
+      player.pos.x += (direction.x * dist) / steps;
+      player.pos.z += (direction.z * dist) / steps;
+      if (steps > 1) {
+        resolveCollisions(player.pos, 0.75);
+        if (player.grounded) { const g = groundAt(player.pos.x, player.pos.z, player.pos.y); if (g >= player.pos.y - 0.7) player.pos.y = g; }
+      }
+    }
   }
   resolveCollisions(player.pos, 0.75);
   clampToIsland(player.pos);
@@ -7235,18 +8277,28 @@ function updatePlayer(dt) {
   }
   if (player.grounded) {
     player.pos.y = groundHeight;
+    player.fallPeak = player.pos.y;
   } else {
     player.jumpVelocity -= 24 * dt;
     player.pos.y += player.jumpVelocity * dt;
+    player.fallPeak = Math.max(player.fallPeak ?? player.pos.y, player.pos.y);
     if (player.pos.y <= groundHeight) {
       player.pos.y = groundHeight;
       player.jumpVelocity = 0;
       player.grounded = true;
+      // fall damage: from the highest point of the fall (a jump off a two-storey build is fine)
+      const hurt = fallDamage(player.fallPeak - player.pos.y);
+      player.fallPeak = player.pos.y;
+      if (hurt) {
+        playTone(95, 0.16, 0.22, 'square');
+        damagePlayer(hurt, 'fall');
+        if (!player.alive) return;
+      }
     }
   }
   if (player.reloading && matchTime >= player.reloadEnd) finishReload();
   updateUse();
-  if (fireHeld && (player.build || WEAPONS[player.weapon].auto)) tryShoot();
+  if (fireHeld && !edit.b && (player.build || WEAPONS[player.weapon].auto)) tryShoot(true);
   playerMesh.position.copy(player.pos);
   animateCharacter(playerMesh, dt, {
     facing, pitch: player.pitch, aim: player.aiming, sprint, firing: matchTime - player.lastShot < 0.35, airborne: !player.grounded,
@@ -7355,7 +8407,7 @@ function updateCamera(dt) {
     camRay.far = want + 0.4;
     const hit = camRay.intersectObjects(houseOccluders, false)[0];
     let blocked = hit ? hit.distance : Infinity;
-    if (buildOcc.size) blocked = Math.min(blocked, buildRayDistance(camRay.ray, camRay.far)); // your own box keeps the camera in too
+    if (buildOcc.size && buildsNear(camPivot.x, camPivot.z)) blocked = Math.min(blocked, buildRayHit(camRay.ray, camRay.far)?.distance ?? Infinity); // your own box keeps the camera in too
     const allowed = blocked < Infinity ? Math.max(0.6, blocked - 0.45) : want;
     camReach = allowed < camReach ? allowed : approach(camReach, allowed, 5, dt);
     desiredCamera.copy(camPivot).addScaledVector(tmpB, Math.min(camReach, want));
@@ -7827,12 +8879,12 @@ function frame(render) {
   updateWaypoints();
   updateSquadHud();
   updateDamageNumbers(dt);
+  updateCollapses();
   // the island's shadows are drawn once; redrawn (not too often) after something was built or broken
-  if (shadowDirtyAt >= 0 && render && lastFrameAt - lastShadowAt > (graphicsLevel === 'fast' ? 1500 : 600)) {
+  if (render && lastFrameAt - lastShadowAt > (graphicsLevel === 'fast' ? 1500 : 600) && shadowsWanted()) {
     renderer.shadowMap.needsUpdate = true;
     sun.shadow.needsUpdate = true;
     lastShadowAt = lastFrameAt;
-    shadowDirtyAt = -1;
   }
   if (perfStats.on) {
     const t1 = performance.now();
@@ -7916,7 +8968,7 @@ const joinStatus = (text, kind = '') => {
 };
 
 /* ---------- networking state ---------- */
-const NET_VERSION = 'skyfall-net-12';
+const NET_VERSION = 'skyfall-net-16';
 const urlParams = new URLSearchParams(location.search);
 const netSupported = typeof window.RTCPeerConnection === 'function' && !urlParams.has('offline');
 const peerOptions = () => {
@@ -8076,17 +9128,24 @@ function hostReceive(conn, msg) {
       break;
     case 'pk': {
       // a guest hit a piece of the map or a build
-      if (!Number.isInteger(msg.i) || !(msg.d > 0) || msg.d > 300 || state === 'menu') break;
+      if (!Number.isInteger(msg.i) || !(msg.d > 0) || state === 'menu') break;
       const p = pieceById(msg.i);
       if (!p || p.broken) break;
-      applyPieceDamage(p, msg.d);
+      applyPieceDamage(p, Math.min(msg.d, 300)); // (no single hit does more)
       broadcast({ t: 'ph', i: p.id, hp: r2(p.hp) });
+      break;
+    }
+    case 'be': {
+      // a guest edits a build (in Versus only their own)
+      const b = builds.get(msg.i);
+      if (!b || !validMask(msg.m) || state === 'menu' || !editAllowed(b, id)) break;
+      if (editBuild(b, msg.m)) broadcast({ t: 'be', i: b.id, m: msg.m });
       break;
     }
     case 'bd': {
       // a guest puts up a build: the host gives it its id (or says no, and they get their materials back)
       const spec = { k: msg.k, x: msg.x, z: msg.z, y: msg.y, d: msg.d };
-      if (!validSpec(spec) || state === 'menu' || state === 'result') break;
+      if (!validSpec(spec) || state === 'menu' || state === 'result') { sendTo(id, { t: 'bx', q: msg.q }); break; }
       const b = createBuild(spec, nextBuildId++, id);
       if (b) broadcast({ t: 'bo', id: b.id, ...spec, q: msg.q, by: id });
       else sendTo(id, { t: 'bx', q: msg.q });
@@ -8172,7 +9231,7 @@ async function joinSquad() {
   }, 15000);
 }
 
-const MATCH_MESSAGES = new Set(['s', 'dmg', 'feed', 'elim', 'chestOk', 'chestOpen', 'end', 'ph', 'bo', 'bx']);
+const MATCH_MESSAGES = new Set(['s', 'dmg', 'feed', 'elim', 'chestOk', 'chestOpen', 'end', 'ph', 'bo', 'bx', 'be']);
 function clientReceive(msg) {
   if (!msg || typeof msg !== 'object') return;
   net.lastHeard = performance.now();
@@ -8225,6 +9284,11 @@ function clientReceive(msg) {
     case 'bo':
       receiveBuild(msg);
       break;
+    case 'be': {
+      const b = builds.get(msg.i);
+      if (b && validMask(msg.m)) editBuild(b, msg.m);
+      break;
+    }
     case 'bx': {
       // the host said no to a build of ours (someone got that spot first): take it down, materials back
       const mine = [...builds.values()].find((b) => b.temp === msg.q);
@@ -8836,6 +9900,7 @@ renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefa
 renderer.domElement.addEventListener('wheel', (event) => {
   if (state !== 'ground' && state !== 'gliding') return;
   if (mapOpen || Math.abs(event.deltaY) < 4) return;
+  if (edit.b) closeEdit();
   if (player.build) { // in build mode the wheel goes through the pieces
     const at = BUILD_KINDS.indexOf(player.build);
     setBuildMode(BUILD_KINDS[(at + (event.deltaY > 0 ? 1 : 2)) % 3]);
@@ -8951,7 +10016,7 @@ $('#opts-reset').addEventListener('click', () => {
 });
 syncOptions();
 
-/* ---- controls list: hidden during a match, G (or the button) shows / hides it ---- */
+/* ---- controls list: hidden during a match, T (or the button) shows / hides it ---- */
 let hintsOpen = false;
 function setHintsOpen(open) {
   hintsOpen = open;
@@ -9006,7 +10071,8 @@ document.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     event.preventDefault();
     if (event.repeat) return;
-    if (invOpen) setInventoryOpen(false);
+    if (edit.b) closeEdit(); // (leaves the build as it was)
+    else if (invOpen) setInventoryOpen(false);
     else if (mapOpen) setMapOpen(false, false);
     else if (pauseOpen) {
       if (performance.now() - pauseOpenedAt < 300) return; // the same Esc that released the mouse
@@ -9016,13 +10082,15 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (pauseOpen) return; // the match keeps running, but your character takes no input while the menu is open
-  if (event.code === 'KeyG' && !event.repeat && inMatch()) { setHintsOpen(!hintsOpen); return; }
+  if (event.code === 'KeyT' && !event.repeat && inMatch()) { setHintsOpen(!hintsOpen); return; }
   keys.add(event.code);
   if (event.repeat) return;
   if (event.code === 'Space' && state === 'bus') beginDrop(false);
   if (event.code === 'Space' && state === 'ground') jump();
   if (event.code === 'KeyE' && !invOpen) interact();
   if (event.code === 'KeyR') startReload();
+  if (event.code === 'KeyG' && !mapOpen && !invOpen) { if (edit.b) confirmEdit(); else startEdit(); } // edit (like Fortnite)
+  if (edit.b && (event.code === 'KeyF' || BUILD_KEYS[event.code] || /^Digit[1-5]$/.test(event.code))) closeEdit(); // another tool: edit dropped
   if (event.code === 'KeyF' && !mapOpen) selectSlot(-1);
   if (!mapOpen && !invOpen && BUILD_KEYS[event.code]) setBuildMode(BUILD_KEYS[event.code]);
   if (/^Digit[1-5]$/.test(event.code) && !mapOpen) selectSlot(Number(event.code.slice(5)) - 1);
@@ -9049,6 +10117,12 @@ $('#touch-jump').addEventListener('pointerdown', (event) => {
 });
 $('#touch-interact').addEventListener('pointerdown', (event) => { event.preventDefault(); interact(); });
 $('#touch-reload').addEventListener('pointerdown', (event) => { event.preventDefault(); startReload(); });
+// edit: aim at a build, EDIT, tap tiles with FIRE, OK
+$('#touch-edit').addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  initAudio();
+  if (edit.b) confirmEdit(); else startEdit();
+});
 // build: the button goes wall → floor → ramp → back to your weapon; FIRE places the piece
 $('#touch-build').addEventListener('pointerdown', (event) => {
   event.preventDefault();
@@ -9220,6 +10294,15 @@ if (new URLSearchParams(location.search).has('debug')) {
       setCharacterVisible(bot.mesh, true);
       resetRig(bot.mesh, bot.pos.x, bot.pos.z, bot.facing);
     },
+    botSet(i, props = {}, weapon = null) {
+      const bot = bots[i];
+      Object.assign(bot, props);
+      if (weapon) setBotWeapon(bot, weapon);
+      const r = bot.rush, on = rampUnder(bot.pos.x, bot.pos.z, bot.pos.y);
+      return { x: bot.pos.x, y: bot.pos.y, z: bot.pos.z, rush: r ? r.phase : '', mats: bot.mats, status: bot.status, hp: Math.round(bot.health),
+        why: bot.rushWhy, detail: r ? { last: r.last, dir: r.dir, need: r.need, ty: r.target.pos.y, you: r.target === player, on: on ? [on.spec.x, on.spec.z, on.y0, on.spec.d] : null } : null };
+    },
+    killOtherBots(i) { bots.forEach((b, k) => { if (k !== i && b.status !== 'dead') { b.status = 'dead'; setCharacterVisible(b.mesh, false); b.glider.visible = false; } }); },
     glideOver(i) {
       const house = houses[i % houses.length];
       state = 'gliding';
@@ -9317,7 +10400,7 @@ if (new URLSearchParams(location.search).has('debug')) {
       spawnDamageNumber(at(0, 4.4), 32, 'head');
     },
     netInfo: () => ({ beats: net.beats, hitsSent: net.hitsSent, hitsApplied: net.hitsApplied, ammo: player.ammo, role: net.role, online: net.online, status: net.status, myId: net.myId, lobby: lobbyMembers().map((m) => m.name),
-      remotes: [...net.remote.values()].map((r) => ({ name: r.name, s: r.s, alive: r.alive, x: Math.round(r.pos.x), z: Math.round(r.pos.z) })),
+      remotes: [...net.remote.values()].map((r) => ({ name: r.name, s: r.s, alive: r.alive, x: Math.round(r.pos.x), z: Math.round(r.pos.z), hp: Math.round(r.health ?? -1) })),
       bots: bots.filter((b) => b.status !== 'dead').length, state }),
     hurt: (amount) => damagePlayer(amount, 'bot'),
     god: (on = true) => { player.god = on; },
@@ -9345,7 +10428,23 @@ if (new URLSearchParams(location.search).has('debug')) {
     buildMode: (kind) => { setBuildMode(kind); return player.build; },
     build: () => { lastBuildAt = -1; tryBuild(); return builds.size; },
     buildPlan: (kind) => buildPlan(kind || player.build || 'wall'),
-    buildList: () => [...builds.values()].map((b) => ({ id: b.id, type: b.type, hp: Math.round(b.hp), x: b.spec.x, z: b.spec.z, y: b.y0, d: b.spec.d, temp: b.temp || 0 })),
+    buildList: () => [...builds.values()].map((b) => ({ id: b.id, type: b.type, hp: Math.round(b.hp), x: b.spec.x, z: b.spec.z, y: b.y0, d: b.spec.d, temp: b.temp || 0, mask: b.mask, falling: !!b.falling, grounded: !!b.grounded, ground: +mapGround(b.cx, b.cz, b.y0 + 1).toFixed(1) })),
+    editStart: () => { startEdit(); return edit.b ? edit.b.id : null; },
+    editState: () => ({ on: !!edit.b, id: edit.b ? edit.b.id : null, mask: edit.mask, hover: edit.hover }),
+    editSet: (mask) => { edit.mask = mask; return edit.mask; },
+    editClick: () => { editClick(); return edit.mask; },
+    editConfirm: () => { confirmEdit(); return !edit.b; },
+    editBuild: (id, mask) => { const b = builds.get(id); return b ? editBuild(b, mask) : null; },
+    collapsing: () => collapseQueue.length,
+    housePieces() {
+      let best = null, bd = Infinity;
+      for (const h of houses) {
+        if (h.storeys || !h.support) continue;
+        const dd = Math.hypot(h.x - player.pos.x, h.z - player.pos.z);
+        if (dd < bd) { bd = dd; best = h; }
+      }
+      return best ? { walls: best.support.walls.map((p) => p.id), roof: best.roofPiece.id } : null;
+    },
     swing: () => { player.lastShot = -10; swingPickaxe(); return { mats: player.mats, view: pieceView.piece ? { label: pieceView.piece.label, hp: pieceView.piece.hp, id: pieceView.piece.id, broken: pieceView.piece.broken } : null }; },
     pickTarget: () => { const t = pickaxeTarget(); return t ? { id: t.piece.id, label: t.piece.label, hp: t.piece.hp, kind: t.piece.kind } : null; },
     pieceInfo: (i) => { const p = pieceById(i); return p ? { id: p.id, kind: p.kind, label: p.label, hp: p.hp, broken: p.broken } : null; },
@@ -9390,6 +10489,20 @@ if (new URLSearchParams(location.search).has('debug')) {
     },
     teleportNear(x, z) { putPlayer(x, z, player.yaw, -0.1); },
     viewFrom(v) { debugCam = v; },
+    // a lone figure to look at the walk / run cycles: moves along `ang` (relative to where it faces) at `speed`
+    animPreview({ x = 0, z = 0, speed = 11, ang = 0, facing = 0, weapon = 'PICKAXE', crouch = false, aim = 0, sprint = false, airborne = false, dt = 1 / 60, frames = 1, reset = false, swing = -1, pitch = 0 } = {}) {
+      let ch = this._previewChar;
+      if (!ch) { ch = this._previewChar = makeCharacter(DEFAULT_SKINS[0], Object.keys(WEAPONS)); scene.add(ch); setCharacterVisible(ch, true); reset = true; }
+      if (reset) { ch.position.set(x, groundAt(x, z, 1e9), z); resetRig(ch, x, z, facing); }
+      for (let i = 0; i < frames; i++) {
+        ch.position.x += Math.sin(facing + ang) * speed * dt;
+        ch.position.z += Math.cos(facing + ang) * speed * dt;
+        ch.position.y = groundAt(ch.position.x, ch.position.z, ch.position.y + 1);
+        animateCharacter(ch, dt, { facing, pitch, aim, sprint, weapon, crouch, airborne, reload: -1, swing });
+      }
+      placeBlob(ch, ch.position.x, ch.position.z, ch.position.y);
+      return [ch.position.x, ch.position.y, ch.position.z, ch.userData.anim.phase];
+    },
     place: (name) => { const p = locations.find((l) => l.name === name); return p && { x: p.x, z: p.z, y: terrainY(p.x, p.z), turn: p.offset }; },
     blocks: () => houses.filter((h) => h.storeys).map((h) => ({ x: h.x, z: h.z, floorY: h.floorY, n: h.storeys.n, cos: h.cos, sin: h.sin, w: h.w, d: h.d, zA: h.storeys.zA, zB: h.storeys.zB, access: h.storeys.access })),
     setPlayer(x, y, z, yaw, pitch) { player.pos.set(x, y, z); player.yaw = yaw; player.pitch = pitch; player.grounded = true; },

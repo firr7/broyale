@@ -1205,3 +1205,6 @@ div.opt { grid-template-columns: 1fr auto; }
 }
 /* phones held upright: the BUILD button does it, the row keeps just the materials */
 @media (pointer: coarse) and (orientation: portrait) { .build-bar { display: none; } }
+#touch-edit { right: 214px; bottom: 144px; width: 46px; height: 46px; font-size: 8px; }
+#touch-edit.active { background: rgba(255, 210, 60, .4); border-color: #ffd23c; }
+.hud.editing .ammo-readout b { color: #ffd23c; }
