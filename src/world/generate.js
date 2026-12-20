@@ -61,9 +61,15 @@ function makeVillages() {
       const k = propKit(place.x, place.z, -turn);
       for (const [lx, lz, len, wid] of plan.roads) {
         const alongX = len >= wid;
-        k.box(asphalt, len, 0.08, wid, lx, 0.04, lz, { collide: false });
+        // Keep a single road surface through the Skyline junction.
+        if (!alongX && place.theme === 'city') {
+          const span = (wid - plan.roads[0][3]) / 2;
+          for (const s of [-1, 1]) k.box(asphalt, len, 0.08, span, lx, 0.04, lz + s * (wid - span) / 2, { collide: false });
+        } else k.box(asphalt, len, 0.08, wid, lx, 0.04, lz, { collide: false });
         if (alongX) {
-          for (let u = -len / 2 + 3; u < len / 2 - 2; u += 7) k.box(line, 3, 0.02, 0.35, lx + u, 0.09, lz, { collide: false });
+          for (let u = -len / 2 + 3; u < len / 2 - 2; u += 7) {
+            if (place.theme !== 'city' || Math.abs(u) > 16) k.box(line, 3, 0.04, 0.35, lx + u, 0.1, lz, { collide: false });
+          }
           for (const e of [-1, 1]) {
             const z = lz + e * (wid / 2 + 0.25);
             if (place.theme === 'city') {
@@ -71,7 +77,9 @@ function makeVillages() {
             } else k.box(curb, len, 0.22, 0.5, lx, 0.11, z, { collide: false });
           }
         } else {
-          for (let u = -len / 2 + 3; u < len / 2 - 2; u += 7) k.box(line, 0.35, 0.02, 3, lx, 0.09, lz + u, { collide: false });
+          for (let u = -len / 2 + 3; u < len / 2 - 2; u += 7) {
+            if (place.theme !== 'city' || Math.abs(u) > 16) k.box(line, 0.35, 0.04, 3, lx, 0.1, lz + u, { collide: false });
+          }
         }
       }
     }
