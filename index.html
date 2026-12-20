@@ -19,6 +19,21 @@
         <nav class="lobby-tabs"><span class="tab active">PLAY</span></nav>
         <div class="lobby-info" id="lobby-info"><b>30</b> PLAYERS <i></i> <b>12</b> LOCATIONS</div>
       </header>
+      <section class="beta-card" aria-label="Open beta progress">
+        <svg viewBox="0 0 88 80" aria-hidden="true">
+          <path fill="#ffc638" d="M1 18l43 7 43-7-6 10-37 8L7 28zm7 15 36 8 36-8-7 11-29 8-29-8zm10 17 26 7 26-7-9 12-17 6-17-6z"/>
+          <path fill="#162858" stroke="#ffe477" stroke-width="4" d="M44 4l26 10-4 38-22 22-22-22-4-38z"/>
+          <path fill="#254589" d="M44 9v58L26 50l-3-33z"/>
+          <path fill="#ffda40" d="M44 17l6 13 14 2-10 10 2 14-12-7-12 7 2-14-10-10 14-2z"/>
+          <path fill="#fff5bf" d="M44 17l6 13 14 2-20 5-12 19 2-14-10-10 14-2z"/>
+        </svg>
+        <div>
+          <span id="beta-label">OPEN BETA</span>
+          <div class="beta-rank">LEVEL <strong id="beta-level">1</strong></div>
+          <div class="beta-track"><div id="beta-fill"></div></div>
+          <span id="beta-progress"></span>
+        </div>
+      </section>
       <aside class="lobby-news">
         <span class="news-tag">NEW</span>
         <b>NEW MODE: VERSUS</b>
@@ -229,6 +244,7 @@
       <div id="result-place" class="result-place">#1</div>
       <h2 id="result-title">ELIMINATED</h2>
       <p id="result-copy">The island will remember.</p>
+      <div id="result-xp"></div>
       <button id="return-button" class="play-button" type="button"><span>RETURN TO LOBBY</span></button>
     </div>
 
