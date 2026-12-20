@@ -20,6 +20,7 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 20 dicembre 2026. [PR 12](https://github.com/firr7/broyale/pull/12), ramo `claude/deltaplano-skydive`, unita a `main`. Il deltaplano si può richiudere in quota e scende più veloce. La [PR 11](https://github.com/firr7/broyale/pull/11) aveva corretto lo sfarfallio dei vialetti. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
 
 - **Struttura.** La [PR 1](https://github.com/firr7/broyale/pull/1) ha separato il gioco in moduli ES e introdotto configurazioni condivise, indici spaziali e test. La [PR 2](https://github.com/firr7/broyale/pull/2) distingue i pacchetti di GitHub Pages per tentativo di pubblicazione.
+- **Highcastle.** `castleWall` e `gate` in `src/world/monuments.js` accostano mura e architrave ai pilastri. Le otto sezioni di muro restano distruttibili separatamente.
 - **Tetti piani.** In `src/world/architecture.js`, `roofJunction` ferma pareti e pilastri 12 cm sotto il piano calpestabile. `parapet` accosta i lati senza sovrapporli agli angoli.
 - **Porte e vani scala.** In `src/world/architecture.js`, `doorFrame` copre il bordo del vano in case e palazzi. `stairSlabEdge` arretra di 5 cm il bordo del solaio solo nelle rampe a contatto con la parete posteriore.
 - **Infissi e medikit.** `src/world/windows.js` genera i telai delle case e degli edifici multipiano. Il telaio sporge di 4 cm sul taglio del muro per evitare sfarfallii. In `src/graphics/weapons.js` la scocca del medikit poggia sul fondo rosso.
@@ -65,7 +66,7 @@ Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per 
 
 - Per il codice esegui `npm test` e `npm run build`. Per modifiche visive o di gameplay usa anche `npm run test:browser` con Chromium disponibile. Per le animazioni controlla la vista da dietro e di fronte, sia da fermo sia in movimento.
 - Il [workflow](.github/workflows/main.yml) esegue test e build a ogni push su `main`, anche per la documentazione, e pubblica `dist/` su GitHub Pages. Il test Chromium è separato. Distingui sempre una PR aperta, una modifica unita a `main` e una pubblicazione riuscita.
-- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Le versioni sono `skyfall-v63` e `skyfall-net-21`.
+- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Le versioni sono `skyfall-v64` e `skyfall-net-21`.
 
 ## Lasciare il progetto alla prossima chat
 

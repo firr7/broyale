@@ -41,12 +41,39 @@ export function turret(k, x, z, stone) {
   pennant(k, x, 33, z, '#b82141');
 }
 
-export function gate(k, side, alongX, s) {
-  const beam = (paint, length, height, depth, offset, y, out) => {
+const gateHalf = 5, pierWidth = 2.2;
+
+// Each destructible stretch ends at the outer edge of the permanent pier.
+// Keep the original movement collider and its centre for multiplayer layout IDs.
+export function castleWall(k, side, alongX, s, half, stone, dark) {
+  const edge = gateHalf + pierWidth;
+  const mid = half * (s + edge) / 2, length = s - edge;
+  const wall = side * s, center = half * (s + gateHalf) / 2, radius = (s - gateHalf) / 2;
+  if (alongX) {
+    k.box(stone, length, 12, 2.4, mid, 2, wall);
+    k.block(center, wall, radius, 1.2, -4, 8);
+  } else {
+    k.box(stone, 2.4, 12, length, wall, 2, mid);
+    k.block(wall, center, 1.2, radius, -4, 8);
+  }
+  // Skip the first merlon, previously embedded in the gatehouse.
+  for (let m = gateHalf + 4.5; m < s - 4; m += 3) {
+    if (alongX) k.box(dark, 1.4, 1.4, 2.4, half * m, 8.7, wall, trim);
+    else k.box(dark, 2.4, 1.4, 1.4, wall, 8.7, half * m, trim);
+  }
+}
+
+export function gate(k, side, alongX, s, stone) {
+  const beam = (paint, length, height, depth, offset, y, out, options = trim) => {
     const edge = side * (s + out);
-    if (alongX) k.box(paint, length, height, depth, offset, y, edge, trim);
-    else k.box(paint, depth, height, length, edge, y, offset, trim);
+    if (alongX) k.box(paint, length, height, depth, offset, y, edge, options);
+    else k.box(paint, depth, height, length, edge, y, offset, options);
   };
+  // The lintel fits between the piers without sharing their front faces.
+  for (const sign of [-1, 1]) {
+    beam(stone, pierWidth, 10.5, 3.4, sign * (gateHalf + pierWidth / 2), 5.25, 0, { block: true });
+  }
+  beam(stone, gateHalf * 2, 2, 3.4, 0, 9.5, 0, { collide: true });
   for (let j = 0; j < 3; j++) beam('#23437a', 16 - j * 2, 0.7, 5 - j * 1.2, 0, 10.85 + j * 0.7, 0);
   for (const sign of [-1, 1]) {
     beam('#ad213f', 1.9, 5.8, 0.14, sign * 6.1, 7.4, 1.8);
