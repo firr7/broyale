@@ -344,6 +344,14 @@ function installDebugHooks() {
     viewFrom(v) { cameraSettings.debugCam = v; },
     gliderOpen: () => playerGlider.visible,
     skydiving: () => !!player.skydive,
+    // out of the bus at once (doors or not), and the state of the way down
+    drop() { if (match.state === 'bus') beginDrop(true); },
+    airInfo: () => ({
+      state: match.state, skydive: !!player.skydive, glider: playerGlider.visible, time: match.time, y: player.pos.y,
+      height: player.pos.y - groundAt(player.pos.x, player.pos.z, player.pos.y),
+      skydiveTime: player.skydiveTime ?? 0, gliderTime: player.gliderTime ?? 0, banner: ui['landed-banner'].textContent,
+    }),
+    airHeight(h) { if (match.state === 'gliding') player.pos.y = groundAt(player.pos.x, player.pos.z, -Infinity) + h; },
     // a lone figure to look at the walk / run cycles: moves along `ang` (relative to where it faces) at `speed`
     animPreview({ x = 0, z = 0, speed = 11, ang = 0, facing = 0, weapon = 'PICKAXE', crouch = false, aim = 0, sprint = false, airborne = false, dt = 1 / 60, frames = 1, reset = false, swing = -1, pitch = 0 } = {}) {
       let ch = this._previewChar;

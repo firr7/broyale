@@ -6,7 +6,7 @@ import { resolveCollisions } from '../physics/movement.js';
 import { groundAt } from '../world/ground.js';
 import { clamp, approach, lerp } from '../core/math.js';
 import { WEAPONS } from '../config/items.js';
-import { GLIDER_Y, GLIDER_AUTO_HEIGHT } from '../character/body.js';
+import { GLIDER_Y, GLIDER_AUTO_HEIGHT, GLIDER_CLOSE_HEIGHT, GLIDER_FALL_SPEED } from '../character/body.js';
 import { placeBlob, animateCharacter } from '../character/avatar.js';
 import { playTone } from '../engine/audio.js';
 import { bus, playerMesh, playerGlider } from '../match/actors.js';
@@ -38,20 +38,45 @@ function toggleCrouch(force) {
   ui['crouch-tag'].classList.toggle('hidden', !player.crouching);
 }
 
+const heightAboveGround = () => player.pos.y - groundAt(player.pos.x, player.pos.z, player.pos.y);
+/** Gliding: high enough to fold the glider and skydive again? */
+const canCloseGlider = () => match.state === 'gliding' && !player.skydive && heightAboveGround() > GLIDER_CLOSE_HEIGHT;
+
+const SKYDIVE_BANNER = 'SKYDIVING · STEER WITH W A S D · LOOK DOWN TO DIVE · SPACE OPENS THE GLIDER';
+const GLIDE_BANNER = 'STEER WITH W A S D · YOU CAN LAND ON ROOFS TOO';
+const GLIDE_HIGH_BANNER = 'STEER WITH W A S D · SPACE: BACK TO SKYDIVING';
+
 /** Skydiving: open the glider (Space, or by itself close to the ground). */
 function deployGlider(auto) {
   if (match.state !== 'gliding' || !player.skydive) return;
   player.skydive = false;
+  player.gliderTime = 0;
   playerGlider.visible = true;
   playerGlider.rotation.z = 0;
-  setText(ui['landed-banner'], 'STEER WITH W A S D · YOU CAN LAND ON ROOFS TOO');
+  setText(ui['landed-banner'], canCloseGlider() ? GLIDE_HIGH_BANNER : GLIDE_BANNER);
   updatePhase('GLIDE TO THE ISLAND', 'Steer toward a landing spot');
   showToast(auto ? 'GLIDER DEPLOYED AUTOMATICALLY' : 'GLIDER DEPLOYED');
   playTone(520, 0.08, 0.08, 'triangle');
 }
 
+/** Gliding while still high up: fold the glider and go back to skydiving (Space). */
+function closeGlider() {
+  if (!canCloseGlider()) return;
+  player.skydive = true;
+  player.skydiveTime = 0; // (the same half second as after the bus before Space can open it again)
+  playerGlider.visible = false;
+  playerGlider.rotation.z = 0;
+  setText(ui['landed-banner'], SKYDIVE_BANNER);
+  updatePhase('SKYDIVE TO THE ISLAND', 'The glider opens by itself near the ground');
+  showToast('SKYDIVING');
+  playTone(380, 0.08, 0.08, 'triangle');
+}
+
 function jump() {
-  if (match.state === 'gliding') { if (player.skydive && player.skydiveTime > 0.4) deployGlider(false); return; }
+  if (match.state === 'gliding') {
+    if (player.skydive) { if (player.skydiveTime > 0.4) deployGlider(false); } else if ((player.gliderTime ?? 1) > 0.4) closeGlider();
+    return;
+  }
   if (match.state !== 'ground' || !player.grounded) return;
   if (player.crouching) toggleCrouch(false);
   player.grounded = false;
@@ -84,8 +109,13 @@ function updatePlayer(dt) {
     if (diving) {
       player.skydiveTime += dt;
       player.pos.y -= dt * lerp(24, 36, clamp(-player.pitch / 0.9, 0, 1));
-      if (player.pos.y - groundAt(player.pos.x, player.pos.z, player.pos.y) < GLIDER_AUTO_HEIGHT) deployGlider(true);
-    } else player.pos.y -= dt * 3.7;
+      if (heightAboveGround() < GLIDER_AUTO_HEIGHT) deployGlider(true);
+    } else {
+      player.gliderTime = (player.gliderTime ?? 0) + dt;
+      player.pos.y -= dt * GLIDER_FALL_SPEED;
+      // the banner says whether Space can still fold the glider (setText skips unchanged text)
+      setText(ui['landed-banner'], canCloseGlider() ? GLIDE_HIGH_BANNER : GLIDE_BANNER);
+    }
     resolveCollisions(player.pos, 0.75);
     clampToIsland(player.pos);
     playerMesh.position.copy(player.pos);
@@ -193,4 +223,4 @@ function updatePlayer(dt) {
   setStyle(ui['reload-bar'], 'width', player.reloading && weaponInfo.reload ? `${(clamp((match.time - player.reloadStart) / (player.reloadEnd - player.reloadStart), 0, 1) * 100).toFixed(1)}%` : '0%');
 }
 
-export { toggleCrouch, jump, deployGlider, updatePlayer };
+export { toggleCrouch, jump, deployGlider, closeGlider, updatePlayer };

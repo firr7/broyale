@@ -19,6 +19,8 @@ const HAND_REACH = 0.72; // weapons are held closer to the body than before: the
 const WEAPON_HELD_SCALE = 0.82;
 const GLIDER_Y = 3.38; // glider handles above the feet (hands reach up to them)
 const GLIDER_AUTO_HEIGHT = 55; // skydiving: the glider opens by itself this high above the ground (or a roof)
+const GLIDER_CLOSE_HEIGHT = 90; // gliding: above this (ground or roof) Space folds the glider back into skydiving
+const GLIDER_FALL_SPEED = 4.6; // gliding: metres a second straight down (was 3.7)
 const DOWN = new THREE.Vector3(0, -1, 0);
 const cg = {
   pelvis: new THREE.BoxGeometry(0.8, 0.34, 0.5),
@@ -232,4 +234,4 @@ function bakeCharacter(outfit) {
   return out;
 }
 
-export { MODEL_SCALE, LEG_UP, LEG_LOW, FOOT, HIP_REST, ARM_UP, ARM_LOW, MODEL_HIP_Z, HIP_SIDE, SPINE_UP, HEAD_UP, SHOULDER, AIM_PIVOT_Y, HAND_REACH, WEAPON_HELD_SCALE, GLIDER_Y, GLIDER_AUTO_HEIGHT, DOWN, cg, hitMaterial, blobGeometry, blobMaterial, characterMaterial, bakeParts, shade, DEFAULT_SKINS, bakeCharacter };
+export { MODEL_SCALE, LEG_UP, LEG_LOW, FOOT, HIP_REST, ARM_UP, ARM_LOW, MODEL_HIP_Z, HIP_SIDE, SPINE_UP, HEAD_UP, SHOULDER, AIM_PIVOT_Y, HAND_REACH, WEAPON_HELD_SCALE, GLIDER_Y, GLIDER_AUTO_HEIGHT, GLIDER_CLOSE_HEIGHT, GLIDER_FALL_SPEED, DOWN, cg, hitMaterial, blobGeometry, blobMaterial, characterMaterial, bakeParts, shade, DEFAULT_SKINS, bakeCharacter };

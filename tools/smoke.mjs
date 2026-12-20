@@ -4,6 +4,7 @@ import { preview } from 'vite';
 import { MATCH_PLAYERS } from '../src/config/modes.js';
 import { PICK_GRIP_Y } from '../src/config/pickaxe.js';
 import { BUILD_COST, BUILD_G, BUILD_H } from '../src/config/building.js';
+import { GLIDER_AUTO_HEIGHT, GLIDER_CLOSE_HEIGHT, GLIDER_FALL_SPEED } from '../src/character/body.js';
 
 // Exercise the production build on an isolated local server, with no external peers.
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
@@ -78,13 +79,42 @@ try {
   const solo = await page.evaluate(() => {
     document.querySelector('#play-button').click();
     const g = window.__game;
-    const initial = { state: g.state(), bots: g.netInfo().bots, houses: g.houses(), pieces: g.pieceCount().pieces };
-    g.land();
-    return initial;
+    return { state: g.state(), bots: g.netInfo().bots, houses: g.houses(), pieces: g.pieceCount().pieces };
   });
   assert.equal(solo.bots, MATCH_PLAYERS - 1);
   assert.equal(solo.state, 'bus');
   assert.ok(solo.houses > 0 && solo.pieces > 0);
+
+  // Way down: Space opens the glider, folds it back into skydiving while high up, and not below GLIDER_CLOSE_HEIGHT.
+  const air = () => page.evaluate(() => window.__game.airInfo());
+  const settle = (key) => page.waitForFunction((k) => window.__game.airInfo()[k] > 0.45, key);
+  await page.evaluate(() => window.__game.drop());
+  await settle('skydiveTime');
+  await page.keyboard.press('Space');
+  const opened = await air();
+  assert.ok(!opened.skydive && opened.glider, 'Space opens the glider');
+  assert.ok(opened.height > GLIDER_CLOSE_HEIGHT && /BACK TO SKYDIVING/.test(opened.banner), 'High up the banner offers skydiving');
+  const quick = await air();
+  await page.keyboard.press('Space');
+  if (quick.gliderTime < 0.35) assert.ok(!(await air()).skydive, 'A second press right away keeps the glider');
+  await settle('gliderTime');
+  const g0 = await air();
+  await page.waitForFunction((t) => window.__game.airInfo().time > t + 0.8, g0.time);
+  const g1 = await air();
+  const glideRate = (g0.y - g1.y) / (g1.time - g0.time);
+  assert.ok(Math.abs(glideRate - GLIDER_FALL_SPEED) < 0.25, `Glider descent ${glideRate.toFixed(2)} m/s`);
+  await page.keyboard.press('Space');
+  const refolded = await air();
+  assert.ok(refolded.skydive && !refolded.glider && /SPACE OPENS THE GLIDER/.test(refolded.banner), 'Space folds the glider high up');
+  await settle('skydiveTime');
+  await page.keyboard.press('Space');
+  await page.evaluate((h) => window.__game.airHeight(h), (GLIDER_AUTO_HEIGHT + GLIDER_CLOSE_HEIGHT) / 2);
+  await settle('gliderTime');
+  await page.keyboard.press('Space');
+  const low = await air();
+  assert.ok(!low.skydive && low.glider && low.height < GLIDER_CLOSE_HEIGHT && /LAND ON ROOFS/.test(low.banner), 'Too low to fold the glider');
+  console.log('Glider', { glideRate: +glideRate.toFixed(2), openedAt: Math.round(opened.height), lowAt: Math.round(low.height) });
+  await page.evaluate(() => window.__game.land());
   await page.waitForFunction(() => window.__game.state() === 'ground');
   console.log('Solo', solo);
 
