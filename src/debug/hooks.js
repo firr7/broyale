@@ -23,7 +23,7 @@ import { matchIsland } from '../match/storm.js';
 import { bus, playerMesh, playerGlider, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match, markers } from '../match/session.js';
-import { cameraSettings } from '../graphics/camera.js';
+import { cameraSettings, camBlend } from '../graphics/camera.js';
 import { ui } from '../ui/dom.js';
 import { syncHud } from '../ui/hud.js';
 import { beginDrop } from '../match/drop.js';
@@ -353,6 +353,13 @@ function installDebugHooks() {
       skydiveTime: player.skydiveTime ?? 0, gliderTime: player.gliderTime ?? 0, banner: ui['landed-banner'].textContent,
     }),
     airHeight(h) { if (match.state === 'gliding') player.pos.y = groundAt(player.pos.x, player.pos.z, -Infinity) + h; },
+    // where the player's body (`up` metres above the feet) lands on screen (-1..1, y up), and the camera's blends
+    camInfo(up = 1.8) {
+      camera.updateMatrixWorld();
+      const p = new THREE.Vector3(player.pos.x, player.pos.y + up, player.pos.z).project(camera);
+      const back = camera.position.clone().sub(player.pos);
+      return { x: p.x, y: p.y, air: camBlend.air, glide: camBlend.glide, back: [back.x, back.y, back.z], time: match.time, state: match.state };
+    },
     // a lone figure to look at the walk / run cycles: moves along `ang` (relative to where it faces) at `speed`
     animPreview({ x = 0, z = 0, speed = 11, ang = 0, facing = 0, weapon = 'PICKAXE', crouch = false, aim = 0, sprint = false, airborne = false, dt = 1 / 60, frames = 1, reset = false, swing = -1, pitch = 0 } = {}) {
       let ch = this._previewChar;
