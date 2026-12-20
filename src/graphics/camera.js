@@ -62,6 +62,9 @@ function updateCamera(dt) {
     return;
   }
   let fovTarget = 64;
+  // A 10 cm near plane loses centimetre-scale detail hundreds of metres
+  // away. Use the extra clearance in flight, then restore close-up depth.
+  let near = 0.1;
   if (match.state === 'menu') {
     // lobby: your character stands on the coast with the island behind, the camera in front of them
     LOBBY ||= makeLobby();
@@ -83,6 +86,7 @@ function updateCamera(dt) {
     // Free orbit around the bus: drag the mouse to look at the island going by.
     tmpA.set(-Math.sin(player.yaw) * Math.cos(player.pitch), Math.sin(player.pitch), -Math.cos(player.yaw) * Math.cos(player.pitch));
     desiredCamera.copy(bus.position).addScaledVector(tmpA, -52);
+    near = 8; // fixed orbit of 52 m, including the balloon
     cameraLook.copy(bus.position);
     cameraLook.y += 1;
     fovTarget = settings.fov + 6;
@@ -119,12 +123,17 @@ function updateCamera(dt) {
     const allowed = blocked < Infinity ? Math.max(0.6, blocked - 0.45) : want;
     camReach = allowed < camReach ? allowed : approach(camReach, allowed, 5, dt);
     desiredCamera.copy(camPivot).addScaledVector(tmpB, Math.min(camReach, want));
+    if (gliding && player.pos.y > 75 && camReach >= 6 && blocked === Infinity) near = 2.5;
     const tooClose = camReach < 1.6 && !gliding;
     playerMesh.visible = !tooClose;
     fovTarget = gliding ? settings.fov + 6 : lerp(settings.fov, settings.fov - 10, aim);
   }
   const fov = approach(camera.fov, fovTarget, 10, dt);
-  if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  if (near !== camera.near || Math.abs(fov - camera.fov) > 0.01) {
+    camera.near = near;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
   camera.position.copy(desiredCamera);
   camera.lookAt(cameraLook);
 }
