@@ -369,8 +369,7 @@ kbd { padding: 3px 5px; border: 1px solid rgba(255,255,255,.28); background: rgb
 #map-full { display: block; width: min(74vh, 88vw); height: min(74vh, 88vw); cursor: crosshair; }
 .map-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; color: #9aa596; font-size: 8px; letter-spacing: 1px; }
 .map-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; }
-.lg-player { background: var(--lime); }
-.lg-chest { background: #f0c45e; }
+.lg-player { background: #fff; clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%); }
 .lg-zone { border: 1px solid #fff; border-radius: 50%; }
 .lg-storm { background: rgba(146, 70, 255, .7); }
 .lg-bus { border-top: 2px dashed #e2d38a; height: 0 !important; margin-bottom: 3px; }
@@ -893,7 +892,6 @@ kbd { border: 0; border-radius: 3px; background: rgba(255,255,255,.92); color: v
 .map-actions button, .inv-head button { border: 0; border-radius: 3px; background: rgba(255,255,255,.1); color: #fff; font-size: 13px; font-weight: 800; }
 .map-actions button:hover { background: var(--blue); }
 .map-legend { color: #c8d4ff; font-size: 12px; font-weight: 700; }
-.lg-player { background: var(--yellow); }
 .inv-head span { color: #c8d4ff; font-size: 13px; font-weight: 600; }
 .inv-slot { border: 2px solid rgba(255,255,255,.2); border-radius: 4px; background: rgba(255,255,255,.06); }
 .inv-slot .name { font-size: 13px; font-weight: 800; }

@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
 import { districts } from '../config/districts.js';
-import { ISLANDS, locations, terrainY } from '../world/terrain.js';
+import { locations, terrainY } from '../world/terrain.js';
 import { groundAt } from '../world/ground.js';
 import { broadTrunks, pineTrunks } from '../world/nature.js';
 import { houses } from '../world/buildings.js';
-import { chests, chestGrid } from '../world/chests.js';
 import { TAU } from '../core/math.js';
 import { playTone } from '../engine/audio.js';
 import { matchIsland, storm } from '../match/storm.js';
@@ -53,13 +52,13 @@ function mapBase(isl, full, size, view, u) {
   const x0 = isl.x - ext, z0 = isl.z - ext;
   const X = (x) => (x - x0) * sc;
   const Z = (z) => (z - z0) * sc;
-  drawMapStatic(ctx, isl, full, n, sc, u, X, Z);
+  drawMapStatic(ctx, isl, n, sc, u, X, Z);
   const base = { canvas, k: sc, x0, z0 };
   mapBases.set(key, base);
   return base;
 }
 
-function drawMapStatic(ctx, isl, full, size, sc, u, X, Z) {
+function drawMapStatic(ctx, isl, size, sc, u, X, Z) {
   ctx.fillStyle = '#3c6a6f';
   ctx.fillRect(0, 0, size, size);
   const coast = (k) => {
@@ -75,21 +74,19 @@ function drawMapStatic(ctx, isl, full, size, sc, u, X, Z) {
   ctx.fillStyle = '#c4b585'; coast(0.95);
   ctx.fillStyle = '#6f8653'; coast(0.85);
   // Canopies are baked once into the cached island, never traced per frame.
-  if (!full) {
-    const matrix = new THREE.Matrix4();
-    for (const trees of [broadTrunks, pineTrunks]) {
-      for (let i = 0; i < trees.count; i++) {
-        trees.getMatrixAt(i, matrix);
-        const x = X(matrix.elements[12]), z = Z(matrix.elements[14]);
-        const r = 3.6 * sc * matrix.getMaxScaleOnAxis();
-        if (x < -r || z < -r || x > size + r || z > size + r) continue;
-        ctx.fillStyle = 'rgba(24,49,44,.48)';
-        ctx.beginPath(); ctx.arc(x + r * 0.35, z + r * 0.55, r, 0, TAU); ctx.fill();
-        ctx.fillStyle = trees === pineTrunks ? '#315e46' : '#4e7943';
-        ctx.beginPath(); ctx.arc(x, z, r, 0, TAU); ctx.fill();
-        ctx.fillStyle = 'rgba(194,225,122,.3)';
-        ctx.beginPath(); ctx.arc(x - r * 0.25, z - r * 0.25, r * 0.58, 0, TAU); ctx.fill();
-      }
+  const matrix = new THREE.Matrix4();
+  for (const trees of [broadTrunks, pineTrunks]) {
+    for (let i = 0; i < trees.count; i++) {
+      trees.getMatrixAt(i, matrix);
+      const x = X(matrix.elements[12]), z = Z(matrix.elements[14]);
+      const r = 3.6 * sc * matrix.getMaxScaleOnAxis();
+      if (x < -r || z < -r || x > size + r || z > size + r) continue;
+      ctx.fillStyle = 'rgba(24,49,44,.48)';
+      ctx.beginPath(); ctx.arc(x + r * 0.35, z + r * 0.55, r, 0, TAU); ctx.fill();
+      ctx.fillStyle = trees === pineTrunks ? '#315e46' : '#4e7943';
+      ctx.beginPath(); ctx.arc(x, z, r, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(194,225,122,.3)';
+      ctx.beginPath(); ctx.arc(x - r * 0.25, z - r * 0.25, r * 0.58, 0, TAU); ctx.fill();
     }
   }
   // themed ground: wheat fields, quarry gravel, plazas
@@ -118,17 +115,8 @@ function drawMapStatic(ctx, isl, full, size, sc, u, X, Z) {
     ctx.fill();
     if (place.theme === 'castle') {
       ctx.strokeStyle = '#8a8370';
-      ctx.lineWidth = 3 * u * (full ? 1 : 1.4);
+      ctx.lineWidth = Math.max(2 * u, 3.5 * sc);
       ctx.strokeRect(X(place.x - 52), Z(place.z - 52), 104 * sc, 104 * sc);
-    }
-  }
-  if (full) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.lineWidth = 1;
-    const step = isl === ISLANDS.main ? 100 : 50;
-    for (let i = -6; i <= 6; i++) {
-      ctx.beginPath(); ctx.moveTo(X(isl.x + i * step), 0); ctx.lineTo(X(isl.x + i * step), size); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, Z(isl.z + i * step)); ctx.lineTo(size, Z(isl.z + i * step)); ctx.stroke();
     }
   }
   for (const house of houses) {
@@ -164,14 +152,6 @@ function renderMap(ctx, size, full) {
     const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(n, sx + sw), y1 = Math.min(n, sy + sw);
     if (x1 > x0 && y1 > y0) ctx.drawImage(base.canvas, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * ratio, (y0 - sy) * ratio, (x1 - x0) * ratio, (y1 - y0) * ratio);
   }
-  ctx.fillStyle = 'rgba(240, 196, 94, 0.95)';
-  const chestSize = 5 * u;
-  const drawChest = (chest) => {
-    if (chest.opened) return;
-    ctx.fillRect(X(chest.position.x) - chestSize / 2, Z(chest.position.z) - chestSize / 2, chestSize, chestSize);
-  };
-  if (full) chests.forEach(drawChest);
-  else chestGrid.forEachNearbyPoint(fx, fz, view + chestSize / (2 * sc), drawChest);
   // storm: everything outside the safe circle is tinted
   const cx = X(storm.center.x), cy = Z(storm.center.y), cr = storm.radius * sc;
   ctx.beginPath();
@@ -205,7 +185,11 @@ function renderMap(ctx, size, full) {
   ctx.textBaseline = 'middle';
   ctx.font = `${Math.round((full ? 17 : 15) * u * (full ? 1 : 1.2))}px 'Anton', Impact, sans-serif`;
   ctx.lineJoin = 'round';
+  // Reserve space for the player arrow at either zoom level.
   const placed = [];
+  if (match.state !== 'bus' && match.state !== 'spectate') {
+    placed.push({ x: X(player.pos.x), z: Z(player.pos.z), w: 32 * u, h: 32 * u });
+  }
   for (const place of locations) {
     if (place.island !== isl.id) continue;
     const x = X(place.x);
@@ -213,8 +197,6 @@ function renderMap(ctx, size, full) {
     if (x < -80 || x > size + 80 || z < -30 || z > size + 30) continue;
     const text = place.name;
     const w = ctx.measureText(text).width + 6 * u, h = (full ? 20 : 18) * u;
-    // Keep the centre arrow clear when passing through a named location.
-    if (!full && Math.abs(x - c) < w / 2 + 16 * u && Math.abs(z - c) < 30 * u) z = c - 30 * u;
     for (const dz of [0, h * 1.05, -h * 1.05, h * 2.1, -h * 2.1]) {
       if (!placed.some((r) => Math.abs(r.x - x) < (r.w + w) / 2 && Math.abs(r.z - (z + dz)) < (r.h + h) / 2)) { z += dz; break; }
     }
@@ -253,8 +235,8 @@ function renderMap(ctx, size, full) {
     ctx.save();
     ctx.translate(X(player.pos.x), Z(player.pos.z));
     ctx.rotate(Math.atan2(-Math.cos(player.yaw), -Math.sin(player.yaw)));
-    const a = (full ? 2.3 : 2.7) * u;
-    ctx.fillStyle = full ? '#d7f47d' : '#fff';
+    const a = 2.7 * u;
+    ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#101812';
     ctx.lineWidth = 1.6 * u;
     ctx.beginPath(); ctx.moveTo(6 * a, 0); ctx.lineTo(-4 * a, 4 * a); ctx.lineTo(-2 * a, 0); ctx.lineTo(-4 * a, -4 * a); ctx.closePath();
