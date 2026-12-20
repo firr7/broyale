@@ -177,6 +177,7 @@ function updateStormHud() {
   else { label = 'FINAL ZONE'; time = '—'; progress = 1; }
   setText(ui['storm-label'], label);
   setText(ui['storm-time'], time);
+  setText(ui['map-storm-time'], time);
   setStyle(ui['storm-progress'], 'width', `${(clamp(progress, 0, 1) * 100).toFixed(1)}%`);
   ui['storm-panel'].classList.toggle('shrinking', storm.stage === 'shrink');
   setText(ui['storm-detail'], storm.stage === 'final' ? `RADIUS ${Math.round(storm.radius)} M · ${storm.damage} DMG/S` : `NEXT ZONE ${Math.round(storm.nextRadius)} M · ${storm.damage} DMG/S`);

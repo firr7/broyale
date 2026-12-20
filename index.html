@@ -63,14 +63,28 @@
         <div id="phase-subtitle" class="phase-subtitle hidden">Choose your drop point</div>
         <div id="squad-hud" class="squad-hud hidden"></div>
       </div>
-            <div class="top-right">
-        <div class="mini-map"><canvas id="map-canvas" width="300" height="300"></canvas><span class="map-north">N</span><div class="map-caption"><span id="map-location">VERDANT REACH</span><span id="map-coords"></span></div></div>
+      <div class="top-right">
+        <button type="button" class="mini-map" aria-label="Open map" aria-keyshortcuts="M" aria-controls="map-overlay">
+          <canvas id="map-canvas" width="300" height="300"></canvas>
+          <span class="map-key" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 23C9 19 3.5 13 3.5 9a8.5 8.5 0 1 1 17 0C20.5 13 15 19 12 23ZM12 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/></svg>
+            <kbd>M</kbd>
+          </span>
+        </button>
         <div class="hud-stats">
-          <div class="stat" title="Players left"><span class="stat-icon">♟</span><b id="players-alive">20</b></div>
-          <div id="storm-panel" class="stat storm-stat" title="Storm"><span class="stat-icon">◍</span><b id="storm-time">1:30</b></div>
-          <div class="stat" title="Eliminations"><span class="stat-icon">✦</span><b id="elimination-count">0</b></div>
+          <div id="storm-panel" class="stat" title="Storm timer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M9 2h6m-3 0v3m6 2 2-2M12 9v5l-3 2"/><circle cx="12" cy="13.5" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+            <b id="storm-time">1:00</b>
+          </div>
+          <div class="stat" title="Players left">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="5"/><path d="M2.5 21v-2a7 6 0 0 1 7-6h5a7 6 0 0 1 7 6v2Z"/></svg>
+            <b id="players-alive">30</b>
+          </div>
+          <div class="stat" title="Personal eliminations">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.5"/><path stroke="currentColor" stroke-width="2.5" d="M12 0v7m0 10v7M0 12h7m10 0h7"/><circle cx="12" cy="12" r="1.8"/></svg>
+            <b id="elimination-count">0</b>
+          </div>
         </div>
-        <div class="storm-strip"><div class="storm-line"><span id="storm-label">STORM CLOSES IN</span><span id="storm-phase">PHASE 1/6</span></div><div class="storm-bar"><i id="storm-progress"></i></div><small id="storm-detail"></small></div>
       </div>
       <div id="bus-banner" class="bus-banner"><span class="bus-symbol">✈</span><span><b>THE BUS IS MOVING</b><small id="bus-sub">Doors open over the island</small></span><button id="drop-button" type="button">JUMP <span>SPACE</span></button></div>
       <div id="landed-banner" class="landed-banner hidden">STEER WITH W A S D · YOU CAN LAND ON ROOFS TOO <span>↓</span></div>
@@ -136,6 +150,10 @@
           <div class="map-head">
             <span><b id="map-title">VERDANT REACH</b> &nbsp; CLICK TO PLACE YOUR MARKER · CLICK IT AGAIN TO REMOVE IT · M TO CLOSE</span>
             <span class="map-actions"><button id="map-clear" type="button">REMOVE MARKER</button><button id="map-close" type="button">✕</button></span>
+          </div>
+          <div class="storm-strip">
+            <div class="storm-line"><span id="storm-label"></span> <b id="map-storm-time"></b> <span id="storm-phase"></span> <span id="storm-detail"></span></div>
+            <div class="storm-bar"><i id="storm-progress"></i></div>
           </div>
           <canvas id="map-full" width="720" height="720"></canvas>
           <div class="map-legend"><span><i class="lg-player"></i> YOU</span><span><i class="lg-chest"></i> CHEST</span><span><i class="lg-zone"></i> NEXT ZONE</span><span><i class="lg-storm"></i> STORM</span><span><i class="lg-bus"></i> <em id="lg-route">BUS ROUTE</em></span><span><i class="lg-house"></i> BUILDING</span><span><i class="lg-marker"></i> MARKER</span></div>

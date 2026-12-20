@@ -85,6 +85,14 @@ try {
   assert.equal(solo.state, 'bus');
   assert.ok(solo.houses > 0 && solo.pieces > 0);
 
+  const counters = await page.evaluate(() => Array.from(document.querySelectorAll('.hud-stats b'), el => el.id));
+  assert.deepEqual(counters, ['storm-time', 'players-alive', 'elimination-count']);
+  await page.evaluate(() => document.querySelector('.mini-map').click());
+  assert.ok(await page.locator('#map-full').isVisible());
+  assert.ok(await page.evaluate(() => document.querySelector('#map-storm-time').textContent === document.querySelector('#storm-time').textContent));
+  await page.keyboard.press('m');
+  assert.ok(await page.locator('#map-overlay').isHidden());
+
   const sound = () => page.evaluate(() => window.__game.soundInfo());
   await page.waitForFunction(() => ['storm', 'exit', 'dive', 'glider', 'drink', 'heal']
     .every(name => window.__game.soundInfo().loaded.includes(name)));
