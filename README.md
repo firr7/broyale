@@ -8,6 +8,8 @@ A stylized, third-person 3D battle-royale prototype built as an installable Prog
 
 ## Play
 
+Open beta levels 1–100 are saved in this browser. Each completed match earns 100 XP, plus 100 per personal elimination and 500 for a win. Every 1,000 XP grants a level. Leaving early or losing the host gives no XP. Clearing site data removes local progress.
+
 Install dependencies and run the local development server:
 
 ```sh

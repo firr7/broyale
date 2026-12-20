@@ -11,6 +11,9 @@ import { animate } from './engine/loop.js';
 import './input/controls.js';
 import './input/exit.js';
 
+import { initLevel } from './ui/progression.js';
+
+initLevel();
 makeWorld();
 loadPlayerModel();
 

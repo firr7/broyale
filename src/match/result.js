@@ -1,3 +1,4 @@
+import { showMatchXP } from '../ui/progression.js';
 import { ordinal } from '../core/math.js';
 import { bots } from './actors.js';
 import { player } from './player.js';
@@ -26,6 +27,7 @@ function finishMatch(won, cause = '', place = null) {
   ui['result-copy'].textContent = cause === 'leader-left' ? 'The squad leader left the match.'
     : won ? `${squadGame ? 'Your squad' : 'You'} outlasted ${match.mode === 'versus' ? 'everyone' : 'the island'}. ${player.eliminations} eliminations.`
       : `${by}${squadGame ? 'Your squad' : 'You'} placed ${ordinal(placed)}. ${player.eliminations} eliminations.`;
+  showMatchXP(won, player.eliminations, cause === 'leader-left');
   ui['result-screen'].classList.remove('hidden');
   ui['storm-overlay'].classList.remove('active');
 }
