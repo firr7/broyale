@@ -125,7 +125,7 @@ Every player, friend and bot uses the **Adventurer** model by [Quaternius](https
 
 ## Sounds
 
-All sounds in `public/sounds/` are made from four recordings (a pistol, a rifle, a reload and the bus):
+The weapon and vehicle sounds in `public/sounds/` are made from four recordings (a pistol, a rifle, a reload and the bus):
 
 - `pistol.mp3` — one pistol shot with its echo (Sidearm).
 - `rifle.mp3` — one rifle shot with its natural decay (Ranger AR).
@@ -136,4 +136,15 @@ All sounds in `public/sounds/` are made from four recordings (a pistol, a rifle,
 - `reload.mp3` — magazine out / magazine in. A reload plays "out" at the start, quiet handling clicks in the middle and "in" at the end, so it lasts as long as the weapon's reload; it stops if you switch weapon.
 - `bus.mp3` — the bus engine, a seamless loop while you ride; it fades as the bus flies away.
 
-Other players' shots get quieter and more muffled with distance. If a file can't be loaded the game falls back to its built-in synthesized sounds.
+Other players' shots get quieter and more muffled with distance. Missing files use synthesized cues where available.
+
+### Flight, storm and item audio credits
+
+These edited clips are mono MP3s. The wind follows dive speed. Item loops stop when use ends or is cancelled. Thunder plays once when each storm phase starts closing, including on multiplayer clients.
+
+- `storm.mp3` uses [Thunder](https://opengameart.org/content/thunder) by Jerimee, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The original uses René Nyffenegger's [Csound instrument](http://www.adp-gmbh.ch/csound/fm/thunder.html). Trimmed, filtered, faded, levelled and transcoded for Skyfall.
+- `dive.mp3`, `exit.mp3` and `glider.mp3` use [Wind](https://opengameart.org/content/wind) by IgnasD. The dive loop is crossfaded and the short gusts are retimed.
+- `heal.mp3`, `exit.mp3` and `glider.mp3` layer cloth, buckle and leather from [RPG sounds](https://opengameart.org/content/50-rpg-sound-effects) by Kenney Vleugels.
+- `drink.mp3` layers swallows from [202 More Sound Effects](https://opengameart.org/content/202-more-sound-effects) by OwlishMedia with bubbles from [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack) by artisticdude. The same pack provides heavy cloth for the glider.
+
+The sources by IgnasD, Kenney, OwlishMedia and artisticdude are [CC0](https://creativecommons.org/publicdomain/zero/1.0/).

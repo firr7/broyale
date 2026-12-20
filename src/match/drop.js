@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MAX_COAST, ISLANDS, landEdge, PLAY_EDGE } from '../world/terrain.js';
 import { TAU, clamp, lerp } from '../core/math.js';
 import { setCharacterVisible, resetRig } from '../character/avatar.js';
+import { playSample } from '../engine/audio.js';
 import { BUS_SCALE } from '../graphics/vehicles.js';
 import { matchIsland } from './storm.js';
 import { bus, playerMesh, playerGlider, bots } from './actors.js';
@@ -83,6 +84,7 @@ function beginDrop(auto = false) {
     return;
   }
   match.state = 'gliding';
+  playSample('exit', { volume: 0.62 });
   player.pos.copy(bus.position);
   player.pos.y -= 3.5 * BUS_SCALE;
   if (auto) {

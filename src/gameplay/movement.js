@@ -8,7 +8,7 @@ import { clamp, approach, lerp } from '../core/math.js';
 import { WEAPONS } from '../config/items.js';
 import { GLIDER_Y, GLIDER_AUTO_HEIGHT, GLIDER_CLOSE_HEIGHT, GLIDER_FALL_SPEED } from '../character/body.js';
 import { placeBlob, animateCharacter } from '../character/avatar.js';
-import { playTone } from '../engine/audio.js';
+import { playSample, playTone } from '../engine/audio.js';
 import { bus, playerMesh, playerGlider } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match, pitchMin, pitchMax } from '../match/session.js';
@@ -56,7 +56,7 @@ function deployGlider(auto) {
   setText(ui['landed-banner'], canCloseGlider() ? GLIDE_HIGH_BANNER : GLIDE_BANNER);
   updatePhase('GLIDE TO THE ISLAND', 'Steer toward a landing spot');
   showToast(auto ? 'GLIDER DEPLOYED AUTOMATICALLY' : 'GLIDER DEPLOYED');
-  playTone(520, 0.08, 0.08, 'triangle');
+  if (!playSample('glider', { volume: 0.65 })) playTone(520, 0.08, 0.08, 'triangle');
 }
 
 /** Gliding while still high up: fold the glider and go back to skydiving (Space). */

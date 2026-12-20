@@ -19,7 +19,8 @@ import { updateCrosshair } from '../combat/items.js';
 import { updatePieceHud } from '../building/actions.js';
 import { updateBuildGhost } from '../building/controls.js';
 import { updateBots } from '../ai/update.js';
-import { updateStorm, updateStormHud } from '../match/storm.js';
+import { updateActionAudio } from './actionAudio.js';
+import { storm, updateStorm, updateStormHud } from '../match/storm.js';
 import { updateStormEffects } from '../match/stormEffects.js';
 import { updatePlayer } from '../gameplay/movement.js';
 import { updateLobby, updateCamera, updateHouseInterior } from '../graphics/camera.js';
@@ -100,6 +101,7 @@ function frame(render) {
     }
   }
   updateNetwork(dt);
+  updateActionAudio(match.state, player, storm);
   updateEffects(dt);
   if (match.state === 'menu') updateLobby(dt);
   updateCamera(dt);
