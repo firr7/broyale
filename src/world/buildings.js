@@ -1,6 +1,6 @@
 import { addWindow } from './windows.js';
 import { SpatialGrid } from '../core/spatialGrid.js';
-import { facade, skyline, ridgeHeight, doorFrame, stairSlabEdge } from './architecture.js';
+import { facade, skyline, ridgeHeight, doorFrame, stairSlabEdge, parapet, roofJunction } from './architecture.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene } from '../engine/scene.js';
@@ -285,6 +285,8 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
   d = Math.max(d, 12);
   const F = floors, H = F * STOREY;
   const access = roof === 'flat';
+  const { lastWall, postHeight } = roofJunction(access, STOREY, F);
+  const roofOverhang = 0.3;
   const flights = access ? F : F - 1;
   const floorY = terrainY(x, z) + 0.25;
   const frame = new THREE.Object3D();
@@ -373,6 +375,7 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
   const wallPieces = [], furniture = [];
   for (let s = 0; s < F; s++) {
     const y0 = s * STOREY;
+    const wallHeight = s === F - 1 ? lastWall : STOREY;
     let front = winRow(w, y0);
     if (s === 0) {
       front = style === 'shop'
@@ -385,8 +388,8 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
     const four = [];
     wallPieces.push(four);
     four.push(inPiece(newPiece('WALL'), () => {
-      wall('x', d / 2, w + WALL_T, front, y0, STOREY);
-      facade(place, box, wallMat, w, d, y0, STOREY, front);
+      wall('x', d / 2, w + WALL_T, front, y0, wallHeight);
+      facade(place, box, wallMat, w, d, y0, wallHeight, front);
       front.forEach((o) => { if (o.b > y0 + 0.01) windowDeco('x', d / 2, o, 1); });
       if (s > 0) box(trim, w + 0.9, 0.4, 0.25, 0, y0, d / 2 + WALL_T / 2 + 0.1, { collide: false });
       if (s === 0) {
@@ -397,20 +400,20 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
       }
     }));
     four.push(inPiece(newPiece('WALL'), () => {
-      wall('x', -d / 2, w + WALL_T, back, y0, STOREY);
+      wall('x', -d / 2, w + WALL_T, back, y0, wallHeight);
       back.forEach((o) => windowDeco('x', -d / 2, o, -1));
       if (s > 0) box(trim, w + 0.9, 0.4, 0.25, 0, y0, -d / 2 - WALL_T / 2 - 0.1, { collide: false });
     }));
     for (const sx of [-1, 1]) {
       four.push(inPiece(newPiece('WALL'), () => {
-        wall('z', sx * w / 2, d - WALL_T, side, y0, STOREY);
+        wall('z', sx * w / 2, d - WALL_T, side, y0, wallHeight);
         side.forEach((o) => windowDeco('z', sx * w / 2, o, sx));
         if (s > 0) box(trim, 0.25, 0.4, d + 0.9, sx * (w / 2 + WALL_T / 2 + 0.1), y0, 0, { collide: false });
       }));
     }
   }
   // corner posts
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(trim, 0.7, H + 0.2, 0.7, sx * w / 2, (H + 0.2) / 2, sz * d / 2);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(trim, 0.7, postHeight, 0.7, sx * w / 2, postHeight / 2, sz * d / 2);
 
   // floors between storeys, with the opening where the stairs come up
   const slab = (material, top, thick, hole, over = 0) => {
@@ -448,7 +451,7 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
       generation.pieceNow = null;
       continue;
     }
-    if (k === F) slab(roofM, top, 0.6, hole, 0.3);
+    if (k === F) slab(roofM, top, 0.6, hole, roofOverhang);
     else slab(mats.floorboards, top, 0.45, hole);
     generation.pieceNow = null;
     if (!hole) continue;
@@ -520,11 +523,8 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
   if (access) {
     skyline(place, box, wallMat, w, d, H, F);
     // parapet (low enough to step over) and a few rooftop things
-    const py = H + 0.5;
-    box(walls, w + WALL_T + 0.6, 1.0, 0.35, 0, py, d / 2 + WALL_T / 2 + 0.12, { collide: false });
-    box(walls, w + WALL_T + 0.6, 1.0, 0.35, 0, py, -d / 2 - WALL_T / 2 - 0.12, { collide: false });
-    box(walls, 0.35, 1.0, d + WALL_T + 0.6, -w / 2 - WALL_T / 2 - 0.12, py, 0, { collide: false });
-    box(walls, 0.35, 1.0, d + WALL_T + 0.6, w / 2 + WALL_T / 2 + 0.12, py, 0, { collide: false });
+    const extra = WALL_T + 2 * roofOverhang;
+    parapet(box, walls, w + extra, d + extra, H);
     const metal = stdMat('#8c949a', 0.5, 0.4);
     box(metal, 2.4, 1.5, 1.8, w / 2 - 2.6, H + 0.75, d / 2 - 2.4, { solidBlock: true });
     if (style === 'tower' || F >= 5) {
