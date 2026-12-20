@@ -24,6 +24,7 @@ import { bus, playerMesh, playerGlider, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match, markers } from '../match/session.js';
 import { cameraSettings, camBlend } from '../graphics/camera.js';
+import { stageInfo } from '../graphics/lobbyStage.js';
 import { ui } from '../ui/dom.js';
 import { syncHud } from '../ui/hud.js';
 import { beginDrop } from '../match/drop.js';
@@ -353,6 +354,8 @@ function installDebugHooks() {
       skydiveTime: player.skydiveTime ?? 0, gliderTime: player.gliderTime ?? 0, banner: ui['landed-banner'].textContent,
     }),
     airHeight(h) { if (match.state === 'gliding') player.pos.y = groundAt(player.pos.x, player.pos.z, -Infinity) + h; },
+    // the lobby stage: who stands on each pad, where their head and name show on screen
+    stageInfo,
     // where the player's body (`up` metres above the feet) lands on screen (-1..1, y up), and the camera's blends
     camInfo(up = 1.8) {
       camera.updateMatrixWorld();

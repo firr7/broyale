@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { scene, camera, graphicsLevel, renderer, sun, clock } from './scene.js';
 import { keys, input } from '../input/state.js';
 import { updateCollapses } from '../building/destruction.js';
@@ -7,7 +8,8 @@ import { clamp } from '../core/math.js';
 import { updateEffects } from '../graphics/effects.js';
 import { updateBusSound } from './busAudio.js';
 import { clouds } from '../graphics/clouds.js';
-import { bots } from '../match/actors.js';
+import { bots, playerMesh } from '../match/actors.js';
+import { setCharacterVisible } from '../character/avatar.js';
 import { player } from '../match/player.js';
 import { match, busRoute, pitchMin, pitchMax } from '../match/session.js';
 import { ui, fullMapCtx, FULL_MAP, setText } from '../ui/dom.js';
@@ -23,7 +25,9 @@ import { updateActionAudio } from './actionAudio.js';
 import { storm, updateStorm, updateStormHud } from '../match/storm.js';
 import { updateStormEffects } from '../match/stormEffects.js';
 import { updatePlayer } from '../gameplay/movement.js';
-import { updateLobby, updateCamera, updateHouseInterior } from '../graphics/camera.js';
+import { updateCamera, updateHouseInterior } from '../graphics/camera.js';
+import { lobbyScene } from '../graphics/lobbyStage.js';
+import { playerModel } from '../character/skin.js';
 import { renderMap, drawMap, updateWaypoints } from '../ui/map.js';
 import { updateSquadHud } from '../ui/squad.js';
 import { updateDamageNumbers } from '../ui/damage.js';
@@ -103,7 +107,6 @@ function frame(render) {
   updateNetwork(dt);
   updateActionAudio(match.state, player, storm);
   updateEffects(dt);
-  if (match.state === 'menu') updateLobby(dt);
   updateCamera(dt);
   updateWaypoints();
   updateSquadHud();
@@ -115,15 +118,52 @@ function frame(render) {
     sun.shadow.needsUpdate = true;
     lastShadowAt = lastFrameAt;
   }
+  const view = render ? viewScene() : null;
   if (perfStats.on) {
     const t1 = performance.now();
-    if (render) renderer.render(scene, camera);
+    if (render) renderer.render(view, camera);
     const t2 = performance.now();
     perfStats.frames++;
     perfStats.logic += t1 - lastFrameAt;
     perfStats.render += t2 - t1;
     perfStats.worst = Math.max(perfStats.worst, t2 - lastFrameAt);
-  } else if (render) renderer.render(scene, camera);
+  } else if (render) renderer.render(view, camera);
+}
+
+/**
+ * The menu draws the lobby stage instead of the island. The island is still drawn once at start-up
+ * (and once more when the character model arrives) so its shaders and shadows are ready before the
+ * first match, as when the menu showed it; the stage then paints over that frame.
+ */
+let shownScene = null, warmedFor;
+const warmPos = new THREE.Vector3(), warmQuat = new THREE.Quaternion();
+function viewScene() {
+  const view = match.state === 'menu' ? lobbyScene : scene;
+  if (view === lobbyScene && warmedFor !== playerModel) {
+    warmedFor = playerModel;
+    // the whole island from high up (and your character in view), so nearly every material gets compiled
+    warmPos.copy(camera.position);
+    warmQuat.copy(camera.quaternion);
+    camera.position.set(0, 700, 700);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    playerMesh.position.set(0, 0, 0);
+    setCharacterVisible(playerMesh, true);
+    renderer.shadowMap.needsUpdate = true;
+    sun.shadow.needsUpdate = true;
+    renderer.render(scene, camera);
+    setCharacterVisible(playerMesh, false);
+    camera.position.copy(warmPos);
+    camera.quaternion.copy(warmQuat);
+    camera.updateMatrixWorld();
+  }
+  if (view === scene && shownScene !== scene) {
+    // back on the island: redraw its shadows right away
+    renderer.shadowMap.needsUpdate = true;
+    sun.shadow.needsUpdate = true;
+  }
+  shownScene = view;
+  return view;
 }
 
 /*

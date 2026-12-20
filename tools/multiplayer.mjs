@@ -134,6 +134,15 @@ try {
     document.querySelector('#join-button').click();
   }, code);
   await guest.waitForFunction(() => g.net.status === 'joined');
+  // Lobby stage on both screens: each player stands in the middle, the other one beside them; only the leader gets "+".
+  const lineup = () => window.__game.stageInfo().map((s) => [s.name, s.you, s.shown]);
+  await waitBoth(() => window.__game.stageInfo().filter((s) => s.shown).length === 2);
+  const [hostStage, guestStage] = await Promise.all(pages.map((p) => p.evaluate(lineup)));
+  const [hostName, guestName] = await both(() => g.squad.members[0].name);
+  assert.deepEqual(hostStage.slice(0, 2), [[hostName, true, true], [guestName, false, true]]);
+  assert.deepEqual(guestStage.slice(0, 2), [[guestName, true, true], [hostName, false, true]]);
+  assert.deepEqual(await both(() => document.querySelectorAll('.stage-plus:not([hidden])').length), [2, 0]);
+  console.log('Lobby stage', guestStage);
   const start = async () => {
     await host.evaluate(() => document.querySelector('#play-button').click());
     await waitBoth(() => g.match.state === 'bus' && g.net.online && g.drops.length > 0);

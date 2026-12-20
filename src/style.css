@@ -1248,3 +1248,24 @@ div.opt { grid-template-columns: 1fr auto; }
   .result-screen .play-button { min-height: 48px; margin-top: 8px; }
   .result-screen p { margin: 4px; }
 }
+
+/* lobby stage: names over the squad's heads and "+" on the open pads (graphics/lobbyStage.js) */
+.stage-tags { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.stage-tag, .stage-plus { position: absolute; top: 0; left: 0; will-change: transform; }
+.stage-tag { display: flex; flex-direction: column; align-items: center; gap: 1px; white-space: nowrap; text-shadow: 0 2px 0 rgba(4, 10, 40, .85), 0 0 10px rgba(4, 10, 40, .7); }
+.stage-tag b { display: flex; align-items: center; gap: 7px; color: #fff; font: 400 clamp(14px, 1.45vw, 21px)/1.1 var(--head); letter-spacing: .7px; }
+.stage-tag b i { width: 11px; height: 11px; transform: skewX(-14deg); box-shadow: 0 0 0 2px rgba(4, 10, 40, .75); }
+.stage-tag small { display: flex; gap: 7px; color: #c8d4ff; font-size: clamp(10px, .95vw, 13px); font-weight: 800; letter-spacing: 1.3px; }
+.stage-tag.leader small { color: var(--yellow); }
+/* in Squad and Versus the line-up needs the room of the news card */
+.menu-screen.party .lobby-news { display: none; }
+.stage-tag.you b { color: var(--yellow); }
+.stage-tag[hidden], .stage-plus[hidden] { display: none; }
+.stage-plus {
+  display: grid; place-items: center; width: clamp(40px, 4.1vw, 58px); aspect-ratio: 1; padding: 0;
+  border: 2px solid rgba(255, 255, 255, .78); background: rgba(9, 18, 52, .35); color: #fff;
+  font: 400 clamp(26px, 2.8vw, 40px)/1 var(--head); pointer-events: auto; cursor: pointer;
+  box-shadow: 0 0 18px rgba(120, 180, 255, .35); transition: border-color .12s, color .12s, background .12s;
+}
+.stage-plus span { transform: translateY(1px); }
+.stage-plus:hover, .stage-plus:focus-visible { border-color: var(--yellow); background: rgba(9, 18, 52, .65); color: var(--yellow); }
