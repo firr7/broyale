@@ -3,6 +3,7 @@ import { scene, camera } from '../engine/scene.js';
 import { districts } from '../config/districts.js';
 import { ISLANDS, locations, terrainY } from '../world/terrain.js';
 import { groundAt } from '../world/ground.js';
+import { broadTrunks, pineTrunks } from '../world/nature.js';
 import { houses } from '../world/buildings.js';
 import { chests, chestGrid } from '../world/chests.js';
 import { TAU } from '../core/math.js';
@@ -12,7 +13,7 @@ import { bus, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match, busRoute, markers } from '../match/session.js';
 import { input } from '../input/state.js';
-import { ui, mapCtx, fullMapCtx, FULL_MAP, setText, squadColors } from './dom.js';
+import { ui, mapCtx, fullMapCtx, FULL_MAP, squadColors } from './dom.js';
 import { tryLock } from './hud.js';
 import { net } from '../network/session.js';
 import { STATE_CODES } from '../network/protocol.js';
@@ -73,6 +74,24 @@ function drawMapStatic(ctx, isl, full, size, sc, u, X, Z) {
   ctx.fillStyle = '#4b7c80'; coast(1.04); // shallow water
   ctx.fillStyle = '#c4b585'; coast(0.95);
   ctx.fillStyle = '#6f8653'; coast(0.85);
+  // Canopies are baked once into the cached island, never traced per frame.
+  if (!full) {
+    const matrix = new THREE.Matrix4();
+    for (const trees of [broadTrunks, pineTrunks]) {
+      for (let i = 0; i < trees.count; i++) {
+        trees.getMatrixAt(i, matrix);
+        const x = X(matrix.elements[12]), z = Z(matrix.elements[14]);
+        const r = 3.6 * sc * matrix.getMaxScaleOnAxis();
+        if (x < -r || z < -r || x > size + r || z > size + r) continue;
+        ctx.fillStyle = 'rgba(24,49,44,.48)';
+        ctx.beginPath(); ctx.arc(x + r * 0.35, z + r * 0.55, r, 0, TAU); ctx.fill();
+        ctx.fillStyle = trees === pineTrunks ? '#315e46' : '#4e7943';
+        ctx.beginPath(); ctx.arc(x, z, r, 0, TAU); ctx.fill();
+        ctx.fillStyle = 'rgba(194,225,122,.3)';
+        ctx.beginPath(); ctx.arc(x - r * 0.25, z - r * 0.25, r * 0.58, 0, TAU); ctx.fill();
+      }
+    }
+  }
   // themed ground: wheat fields, quarry gravel, plazas
   for (const place of locations) {
     if (place.island !== isl.id) continue;
@@ -194,6 +213,8 @@ function renderMap(ctx, size, full) {
     if (x < -80 || x > size + 80 || z < -30 || z > size + 30) continue;
     const text = place.name;
     const w = ctx.measureText(text).width + 6 * u, h = (full ? 20 : 18) * u;
+    // Keep the centre arrow clear when passing through a named location.
+    if (!full && Math.abs(x - c) < w / 2 + 16 * u && Math.abs(z - c) < 30 * u) z = c - 30 * u;
     for (const dz of [0, h * 1.05, -h * 1.05, h * 2.1, -h * 2.1]) {
       if (!placed.some((r) => Math.abs(r.x - x) < (r.w + w) / 2 && Math.abs(r.z - (z + dz)) < (r.h + h) / 2)) { z += dz; break; }
     }
@@ -232,8 +253,8 @@ function renderMap(ctx, size, full) {
     ctx.save();
     ctx.translate(X(player.pos.x), Z(player.pos.z));
     ctx.rotate(Math.atan2(-Math.cos(player.yaw), -Math.sin(player.yaw)));
-    const a = 2.3 * u;
-    ctx.fillStyle = '#d7f47d';
+    const a = (full ? 2.3 : 2.7) * u;
+    ctx.fillStyle = full ? '#d7f47d' : '#fff';
     ctx.strokeStyle = '#101812';
     ctx.lineWidth = 1.6 * u;
     ctx.beginPath(); ctx.moveTo(6 * a, 0); ctx.lineTo(-4 * a, 4 * a); ctx.lineTo(-2 * a, 0); ctx.lineTo(-4 * a, -4 * a); ctx.closePath();
@@ -241,16 +262,7 @@ function renderMap(ctx, size, full) {
     ctx.restore();
   }
 }
-const drawMap = () => {
-  renderMap(mapCtx, ui['map-canvas'].width, false);
-  const focus = match.state === 'bus' ? null : player.pos;
-  let label = match.mode === 'versus' ? 'THE VAN' : 'THE BUS';
-  if (focus) {
-    const near = locations.find((place) => Math.hypot(place.x - focus.x, place.z - focus.z) < 75);
-    label = near ? near.name : 'WILDERNESS';
-  }
-  setText(ui['map-location'], label);
-};
+const drawMap = () => renderMap(mapCtx, ui['map-canvas'].width, false);
 
 /* ---- waypoint markers ---- */
 function addMarker(x, z) {

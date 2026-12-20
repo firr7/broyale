@@ -2,7 +2,7 @@ import { ITEM_ICONS } from '../icons.js';
 
 const ui = {};
 for (const id of ['menu', 'hud', 'toast', 'phase-label', 'phase-subtitle', 'bus-banner', 'bus-sub', 'drop-button', 'landed-banner', 'health-bar', 'health-value',
-  'shield-bar', 'shield-value', 'elimination-count', 'ammo-count', 'weapon-name', 'weapon-glyph', 'use-progress', 'use-label', 'use-bar', 'use-time', 'players-alive', 'map-location', 'damage-numbers',
+  'shield-bar', 'shield-value', 'elimination-count', 'ammo-count', 'weapon-name', 'weapon-glyph', 'use-progress', 'use-label', 'use-bar', 'use-time', 'players-alive', 'map-storm-time', 'damage-numbers',
   'interact-prompt', 'crosshair', 'damage-flash', 'result-screen', 'result-title', 'result-copy', 'result-place', 'touch-controls', 'map-canvas', 'reload-bar',
   'map-overlay', 'map-full', 'map-clear', 'map-close', 'waypoints', 'hotbar', 'crouch-tag', 'squad-hud', 'mate-tags', 'storm-phase', 'storm-label', 'storm-time', 'storm-progress', 'storm-detail', 'storm-overlay', 'storm-warning', 'storm-panel',
   'edit-guide', 'edit-pattern', 'edit-tip', 'mats-count', 'build-bar', 'piece-hp', 'piece-name', 'piece-bar', 'piece-value']) {
