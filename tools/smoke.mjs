@@ -4,7 +4,7 @@ import { preview } from 'vite';
 import { MATCH_PLAYERS } from '../src/config/modes.js';
 import { PICK_GRIP_Y } from '../src/config/pickaxe.js';
 import { BUILD_COST, BUILD_G, BUILD_H } from '../src/config/building.js';
-import { GLIDER_AUTO_HEIGHT, GLIDER_CLOSE_HEIGHT, GLIDER_FALL_SPEED } from '../src/character/body.js';
+import { GLIDER_Y, GLIDER_AUTO_HEIGHT, GLIDER_CLOSE_HEIGHT, GLIDER_FALL_SPEED } from '../src/character/body.js';
 
 // Exercise the production build on an isolated local server, with no external peers.
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
@@ -119,6 +119,16 @@ try {
   await page.keyboard.press('Space');
   const refolded = await air();
   assert.ok(refolded.skydive && !refolded.glider && /SPACE OPENS THE GLIDER/.test(refolded.banner), 'Space folds the glider high up');
+  // Camera on the way down: centred behind the body (no shoulder offset), which stays on screen looking straight down.
+  const camAt = async (pitch, up) => {
+    await page.evaluate((p) => window.__game.look(0, p), pitch);
+    const t = (await air()).time;
+    await page.waitForFunction((t) => window.__game.airInfo().time > t + 0.6, t);
+    return page.evaluate((u) => window.__game.camInfo(u), up);
+  };
+  const diveLevel = await camAt(-0.1, 1.9);
+  const diveDown = await camAt(-1.2, 1.9);
+  for (const c of [diveLevel, diveDown]) assert.ok(Math.abs(c.x) < 0.08 && c.y > -0.5 && c.y < 0.15, `Skydiving body near the centre ${JSON.stringify(c)}`);
   await settle('skydiveTime');
   await page.keyboard.press('Space');
   await page.evaluate((h) => window.__game.airHeight(h), (GLIDER_AUTO_HEIGHT + GLIDER_CLOSE_HEIGHT) / 2);
@@ -127,7 +137,26 @@ try {
   const low = await air();
   assert.ok(!low.skydive && low.glider && low.height < GLIDER_CLOSE_HEIGHT && /LAND ON ROOFS/.test(low.banner), 'Too low to fold the glider');
   console.log('Glider', { glideRate: +glideRate.toFixed(2), openedAt: Math.round(opened.height), lowAt: Math.round(low.height) });
-  await page.evaluate(() => window.__game.land());
+  // Glider looking down: the camera climbs less, so the canopy stays above the body instead of hiding it.
+  const glideDown = await camAt(-1.1, 1.8);
+  const canopy = await page.evaluate((u) => window.__game.camInfo(u), GLIDER_Y + 0.4);
+  assert.ok(Math.abs(glideDown.x) < 0.08 && Math.abs(glideDown.y) < 0.8 && canopy.y > glideDown.y && canopy.y < 1, `Glider and body on screen ${JSON.stringify([glideDown, canopy])}`);
+  // Touching down eases back to the over-the-shoulder camera over a few frames instead of jumping.
+  const landing = await page.evaluate(() => new Promise((resolve) => {
+    const g = window.__game, samples = [];
+    g.land();
+    const tick = () => {
+      const c = g.camInfo();
+      samples.push(c);
+      if (samples.length > 600 || (c.state === 'ground' && c.air < 0.02)) resolve(samples);
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }));
+  const touchdown = landing.find((c) => c.state === 'ground');
+  const easing = landing.filter((c) => c.state === 'ground' && c.air > 0.1 && c.air < 0.9).length;
+  assert.ok(touchdown && touchdown.air > 0.5 && easing >= 2 && landing.at(-1).air < 0.02, `Camera eases after landing ${landing.map((c) => c.air.toFixed(2))}`);
+  console.log('Camera', { diveDown: [+diveDown.x.toFixed(3), +diveDown.y.toFixed(3)], glideDown: [+glideDown.x.toFixed(3), +glideDown.y.toFixed(3)], canopy: +canopy.y.toFixed(3), landingFrames: landing.length });
   await page.waitForFunction(() => window.__game.state() === 'ground');
   console.log('Solo', solo);
   await page.evaluate(() => window.__game.item('SMALL SHIELD'));

@@ -23,6 +23,18 @@ let insideHouse = null;
 const desiredCamera = new THREE.Vector3();
 const cameraLook = new THREE.Vector3();
 
+// On the way down the camera orbits the falling body, centred behind it (no shoulder offset),
+// so looking down to dive or to pick a landing spot keeps the character on screen.
+// `air` and `glide` ease between ground, skydiving and glider framing; the camera itself never lags.
+const AIR_CAM = {
+  pivot: [1.9, 2.6], // height of the body's middle above the feet: skydiving, glider (hanging from it)
+  extra: [1.5, 5], // further back than on the ground
+  lift: 0.8, // camera and aim raised together: the character sits a little below the centre
+  pitchUp: 0.35, // looking further up only tilts the view, the camera stays at this angle
+  glideDown: 0.6, // with the glider open the camera climbs only this share of a downward look (the canopy would hide the ground)
+};
+const camBlend = { air: 0, glide: 0 };
+
 /* =====================================================================
    Camera
    ===================================================================== */
@@ -90,27 +102,36 @@ function updateCamera(dt) {
     cameraLook.copy(bus.position);
     cameraLook.y += 1;
     fovTarget = settings.fov + 6;
+    camBlend.air = 1; // (out of the door straight into the skydiving framing)
+    camBlend.glide = 0;
   } else {
     const aim = match.state === 'ground' ? playerMesh.userData.anim.aim : 0;
     const gliding = match.state === 'gliding';
-    const posPitch = gliding ? -0.12 + Math.max(0, player.pitch) * 0.5 : player.pitch;
-    const lookPitch = gliding ? player.pitch * 0.8 : Math.min(1.48, player.pitch + player.recoil.up);
-    const lookYaw = player.yaw + (gliding ? 0 : player.recoil.side);
+    camBlend.air = gliding || camBlend.air > 1e-3 ? approach(camBlend.air, gliding ? 1 : 0, 4, dt) : 0; // (exactly the ground camera once settled)
+    camBlend.glide = approach(camBlend.glide, gliding && !player.skydive ? 1 : 0, 4, dt);
+    const air = camBlend.air, glide = camBlend.glide;
+    const crouchDrop = match.state === 'ground' ? playerMesh.userData.anim.crouch * 0.85 : 0;
+    // ground framing (over the right shoulder) blended into the centred orbit of the way down
+    const airPivot = lerp(AIR_CAM.pivot[0], AIR_CAM.pivot[1], glide) + AIR_CAM.lift;
+    const airPitch = player.pitch < 0 ? player.pitch * lerp(1, AIR_CAM.glideDown, glide) : Math.min(player.pitch, AIR_CAM.pitchUp);
+    const posPitch = lerp(player.pitch, airPitch, air);
+    const lookPitch = lerp(Math.min(1.48, player.pitch + player.recoil.up), player.pitch, air);
+    const lookYaw = player.yaw + player.recoil.side * (1 - air);
     tmpA.set(-Math.sin(player.yaw) * Math.cos(posPitch), Math.sin(posPitch), -Math.cos(player.yaw) * Math.cos(posPitch));
     tmpB.set(-Math.sin(lookYaw) * Math.cos(lookPitch), Math.sin(lookPitch), -Math.cos(lookYaw) * Math.cos(lookPitch));
-    const distance = gliding ? cameraSettings.cameraDistance + (player.skydive ? 1.5 : 5) : (insideHouse ? 4.8 : cameraSettings.cameraDistance) - aim * 1.1;
-    const shoulder = lerp(insideHouse ? 1.6 : shoulderOffset, insideHouse ? 1.35 : 1.75, aim);
+    const groundDistance = (insideHouse ? 4.8 : cameraSettings.cameraDistance) - aim * 1.1;
+    const distance = lerp(groundDistance, cameraSettings.cameraDistance + lerp(AIR_CAM.extra[0], AIR_CAM.extra[1], glide), air);
+    const shoulder = lerp(insideHouse ? 1.6 : shoulderOffset, insideHouse ? 1.35 : 1.75, aim) * (1 - air);
     desiredCamera.copy(player.pos).addScaledVector(tmpA, -distance);
     desiredCamera.x += Math.cos(player.yaw) * shoulder;
     desiredCamera.z -= Math.sin(player.yaw) * shoulder;
-    const crouchDrop = match.state === 'ground' ? playerMesh.userData.anim.crouch * 0.85 : 0;
-    desiredCamera.y += lerp(2.5, 2.7, aim) - crouchDrop;
+    desiredCamera.y += lerp(lerp(2.5, 2.7, aim) - crouchDrop, airPivot, air);
     cameraLook.copy(player.pos);
-    cameraLook.y += 2.5 - crouchDrop;
+    cameraLook.y += lerp(2.5 - crouchDrop, airPivot, air);
     cameraLook.addScaledVector(tmpB, 18);
     if (!insideHouse) desiredCamera.y = Math.max(desiredCamera.y, terrainY(desiredCamera.x, desiredCamera.z) + 0.9);
     // keep walls, ceilings and roofs between the camera and the player out of the way
-    camPivot.set(player.pos.x, player.pos.y + 2.9 - crouchDrop, player.pos.z);
+    camPivot.set(player.pos.x, player.pos.y + lerp(2.9 - crouchDrop, airPivot, air), player.pos.z);
     tmpB.copy(desiredCamera).sub(camPivot);
     const want = tmpB.length();
     tmpB.divideScalar(want || 1);
@@ -152,4 +173,4 @@ function updateHouseInterior(dt) {
   interiorLight.intensity = approach(interiorLight.intensity, house ? 60 : 0, 6, dt);
 }
 
-export { cameraSettings, updateLobby, updateCamera, updateHouseInterior };
+export { cameraSettings, camBlend, updateLobby, updateCamera, updateHouseInterior };
