@@ -121,3 +121,22 @@ export function doorFrame(box, trim, width, height, thickness, z) {
 export function stairSlabEdge(holeStart, innerWall) {
   return Math.abs(holeStart - innerWall) < 0.001 ? innerWall - 0.05 : holeStart;
 }
+
+// Keep wall caps inside the slab, below the walking surface. Gabled
+// buildings still need full-height walls and their projecting corner posts.
+export function roofJunction(flat, storeyHeight, floors) {
+  const recess = flat ? 0.12 : 0;
+  return {
+    lastWall: storeyHeight - recess,
+    postHeight: storeyHeight * floors + (flat ? -recess : 0.2),
+  };
+}
+
+// The end rails span the full width. Side rails fit between them.
+export function parapet(box, walls, width, depth, top) {
+  const rail = 0.35;
+  for (const sign of [-1, 1]) {
+    box(walls, width, 1, rail, 0, top + 0.5, sign * (depth - rail) / 2, { collide: false });
+    box(walls, rail, 1, depth - 2 * rail, sign * (width - rail) / 2, top + 0.5, 0, { collide: false });
+  }
+}

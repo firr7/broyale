@@ -1,4 +1,4 @@
-import { doorFrame, stairSlabEdge } from '../src/world/architecture.js';
+import { doorFrame, stairSlabEdge, parapet, roofJunction } from '../src/world/architecture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
@@ -59,4 +59,33 @@ test('Slab edge is buried in the rear wall only for the adjacent stair lane', ()
   const edge = stairSlabEdge(wall + 1e-12, wall);
   assert.ok(edge < wall - 0.01 && edge > wall - 0.2);
   assert.equal(stairSlabEdge(wall + 3.1, wall), wall + 3.1);
+});
+
+test('Flat roof covers the upper wall and corner posts without changing gables', () => {
+  for (const floors of [1, 2, 4, 6]) {
+    const { lastWall, postHeight } = roofJunction(true, 6, floors);
+    const top = floors * 6;
+    for (const y of [postHeight, top - 6 + lastWall]) {
+      assert.ok(y > top - 0.6 && y < top - 0.05);
+    }
+    assert.deepEqual(roofJunction(false, 6, floors), { lastWall: 6, postHeight: top + 0.2 });
+  }
+});
+
+test('Parapet rails cover the rectangular rim once, including all four corners', () => {
+  const rails = [];
+  parapet((mat, w, h, d, x, y, z, options) => {
+    assert.equal(options.collide, false);
+    assert.equal(y - h / 2, 24);
+    rails.push(new Box3().setFromCenterAndSize(new Vector3(x, y, z), new Vector3(w, h, d)));
+  }, 'trim', 17.1, 15.1, 24);
+  assert.equal(rails.length, 4);
+  for (const x of [-8.4, 0, 8.4]) for (const z of [-7.4, 0, 7.4]) {
+    const hits = rails.filter(r => r.containsPoint(new Vector3(x, 24.5, z)));
+    assert.equal(hits.length, x || z ? 1 : 0);
+  }
+  for (const [i, rail] of rails.entries()) for (const other of rails.slice(i + 1)) {
+    const size = rail.clone().intersect(other).getSize(new Vector3());
+    assert.ok(size.x * size.z < 1e-8);
+  }
 });
