@@ -1,3 +1,4 @@
+import { doorFrame, stairSlabEdge } from '../src/world/architecture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
@@ -38,4 +39,24 @@ test('Only the red base reaches the underside of the medkit', () => {
   const shell = parts.find(p => p.color === 'eef0e8').bounds;
   assert.ok(Math.abs(shell.min.y - bottom[0].bounds.max.y) < 1e-6);
   assert.ok(bottom[0].bounds.getSize(new Vector3()).x > shell.getSize(new Vector3()).x);
+});
+
+test('Entrance trim covers both jambs and the lintel without overlapping corners', () => {
+  const parts = [];
+  doorFrame((material, w, h, d, x, y, z) => {
+    parts.push({ left: x - w / 2, right: x + w / 2, bottom: y - h / 2, top: y + h / 2 });
+  }, 'trim', 3.4, 5, 0.5, 9);
+  const [left, right, head] = parts;
+  assert.ok(left.right > -1.7 && right.left < 1.7 && head.bottom < 5);
+  assert.ok(head.right - head.left > 3.3 && head.bottom > 4.9);
+  assert.ok(Math.abs(left.right - head.left) < 1e-6);
+  assert.ok(Math.abs(right.left - head.right) < 1e-6);
+  assert.equal(left.top, head.top);
+});
+
+test('Slab edge is buried in the rear wall only for the adjacent stair lane', () => {
+  const wall = -9.75;
+  const edge = stairSlabEdge(wall + 1e-12, wall);
+  assert.ok(edge < wall - 0.01 && edge > wall - 0.2);
+  assert.equal(stairSlabEdge(wall + 3.1, wall), wall + 3.1);
 });

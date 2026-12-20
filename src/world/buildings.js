@@ -1,6 +1,6 @@
 import { addWindow } from './windows.js';
 import { SpatialGrid } from '../core/spatialGrid.js';
-import { facade, skyline, ridgeHeight } from './architecture.js';
+import { facade, skyline, ridgeHeight, doorFrame, stairSlabEdge } from './architecture.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene } from '../engine/scene.js';
@@ -143,9 +143,7 @@ function makeBuilding(x, z, angle, { place, w, d, h = 7, wallHex, roofHex }) {
     frontWindows.forEach((o) => windowDeco('x', d / 2, o, 1));
     facade(place, box, wallMat, w, d, 0, h, frontWindows);
     // door frame + open door leaf resting against the inside wall
-    box(trim, 0.32, DOOR_H + 0.3, WALL_T + 0.24, -DOOR_W / 2 - 0.16, (DOOR_H + 0.3) / 2, d / 2);
-    box(trim, 0.32, DOOR_H + 0.3, WALL_T + 0.24, DOOR_W / 2 + 0.16, (DOOR_H + 0.3) / 2, d / 2);
-    box(trim, DOOR_W + 0.64, 0.32, WALL_T + 0.24, 0, DOOR_H + 0.16, d / 2);
+    doorFrame(box, trim, DOOR_W, DOOR_H, WALL_T, d / 2);
     box(mats.wood, DOOR_W - 0.2, DOOR_H - 0.15, 0.16, -DOOR_W + 0.05, DOOR_H / 2, d / 2 - WALL_T / 2 - 0.3, { rot: [0, -0.18, 0] });
     box(trim, w + 0.9, 0.35, 0.2, 0, h - 0.1, d / 2 + WALL_T / 2 + 0.05, { collide: false });
   }));
@@ -393,9 +391,7 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
       if (s > 0) box(trim, w + 0.9, 0.4, 0.25, 0, y0, d / 2 + WALL_T / 2 + 0.1, { collide: false });
       if (s === 0) {
         // door frame
-        box(trim, 0.32, DOOR_H + 0.3, WALL_T + 0.24, -DOOR_W / 2 - 0.16, (DOOR_H + 0.3) / 2, d / 2);
-        box(trim, 0.32, DOOR_H + 0.3, WALL_T + 0.24, DOOR_W / 2 + 0.16, (DOOR_H + 0.3) / 2, d / 2);
-        box(trim, DOOR_W + 0.64, 0.32, WALL_T + 0.24, 0, DOOR_H + 0.16, d / 2);
+        doorFrame(box, trim, DOOR_W, DOOR_H, WALL_T, d / 2);
         if (style === 'shop') box(wallMat(roofHex), w * 0.7, 1.3, 0.3, 0, DOOR_H + 0.95, d / 2 + WALL_T / 2 + 0.2, { collide: false }); // sign board
         if (style === 'shop' || style === 'works') box(trim, DOOR_W + 3, 0.25, 2.2, 0, DOOR_H + 0.4, d / 2 + WALL_T / 2 + 1.1, { collide: false }); // canopy
       }
@@ -426,7 +422,7 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
     if (!hole) { rect(X0, X1, Z0, Z1); return; }
     rect(X0, hole.x0, Z0, Z1);
     rect(hole.x1, X1, Z0, Z1);
-    rect(hole.x0, hole.x1, Z0, hole.z0);
+    rect(hole.x0, hole.x1, Z0, stairSlabEdge(hole.z0, -d / 2 + WALL_T / 2));
     rect(hole.x0, hole.x1, hole.z1, Z1);
   };
   /** Railing along a floor opening (also keeps people from walking into it). */
