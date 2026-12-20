@@ -121,3 +121,22 @@ test('Both arch frames end horizontally at the free edge and match their collisi
     }
   }
 });
+
+test('Ramp end caps meet the side rails without gaps or coplanar overlap', () => {
+  for (const mask of allowed.ramp) {
+    const [panel, frame] = shapes('ramp', mask);
+    const deck = bounds(panel);
+    const pos = frame.attributes.position;
+    for (const x of [-G / 2, G / 2]) {
+      // At either end only the two longitudinal rails reach the grid line.
+      const edges = new Set();
+      for (let i = 0; i < pos.count; i++) {
+        if (Math.abs(pos.getX(i) - x) < 1e-5) edges.add(pos.getZ(i));
+      }
+      assert.equal(edges.size, 4);
+      const [, innerLeft, innerRight] = [...edges].sort((a, b) => a - b);
+      close(deck.min.z, innerLeft);
+      close(deck.max.z, innerRight);
+    }
+  }
+});

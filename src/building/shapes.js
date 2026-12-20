@@ -46,7 +46,8 @@ const uvScale = (g, su, sv) => { const uv = g.attributes.uv; for (let i = 0; i <
 // Both ends meet the cell boundary, including the first and last panel.
 function rampShapes(left, right) {
   const L = RAMP_L, beam = 0.34;
-  const panel = tileBox('ramp', -L/2, L/2, left + 0.1, right - 0.1, ...TILE_PANEL.ramp);
+  // Share the rails' inner edges so each vertical end cap is drawn only once.
+  const panel = tileBox('ramp', -L/2, L/2, left + beam, right - beam, ...TILE_PANEL.ramp);
   uvScale(panel, 2.4, 2 * (right - left) / BUILD_G);
   const rails = [left, right - beam].map(p => tileBox('ramp', -L/2, L/2, p, p + beam, ...TILE_FRAME.ramp));
   for (let i = 1; i < 7; i++) {
