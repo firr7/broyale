@@ -6,7 +6,7 @@ import { builds } from '../building/structures.js';
 import { groundAt } from '../world/ground.js';
 import { houseAt } from '../world/floors.js';
 import { TAU, clamp, rand } from '../core/math.js';
-import { GLIDER_Y } from '../character/body.js';
+import { GLIDER_Y, GLIDER_FALL_SPEED } from '../character/body.js';
 import { setCharacterShadow } from '../character/skin.js';
 import { setCharacterVisible, placeBlob, animateCharacter } from '../character/avatar.js';
 import { storm, inCircle, outsideStorm } from '../match/storm.js';
@@ -46,7 +46,7 @@ function updateBots(dt) {
       const step = Math.min(distance, dt * (bot.skydive ? 16 : bot.mate ? 10.5 : 8));
       bot.pos.x += (dx / distance) * step;
       bot.pos.z += (dz / distance) * step;
-      bot.pos.y -= dt * (bot.skydive ? 26 : 4.2);
+      bot.pos.y -= dt * (bot.skydive ? 26 : GLIDER_FALL_SPEED + 0.5); // (bots glide down a touch faster than players, as before)
       if (bot.skydive && bot.pos.y - groundAt(bot.pos.x, bot.pos.z, bot.pos.y) < bot.deployAt) { bot.skydive = false; bot.glider.visible = true; }
       if (distance > 0.6) bot.facing = Math.atan2(dx, dz);
       bot.glider.position.set(bot.pos.x, bot.pos.y + GLIDER_Y, bot.pos.z);
