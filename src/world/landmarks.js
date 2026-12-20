@@ -11,7 +11,7 @@ import { groundAt } from './ground.js';
 import { occluders } from './nature.js';
 import { wallMat, buildingParts, _m4, _eu } from './buildings.js';
 import { gapSpot } from './layouts.js';
-import { turret, gate as gateRoof, lookout, windmill, mineshaft, crane, foundry, regatta, lantern, orbits, spring } from './monuments.js';
+import { turret, castleWall, gate, lookout, windmill, mineshaft, crane, foundry, regatta, lantern, orbits, spring } from './monuments.js';
 import { TAU } from '../core/math.js';
 
 /* =====================================================================
@@ -131,31 +131,14 @@ const LANDMARKS = {
       k.cone(gold, 0.42, 1.6, Math.cos(a) * 2.05, 6.4, Math.sin(a) * 2.05);
     }
     k.geo(glowMat('#ff5a5a', '#ff2a2a', 0.9), new THREE.OctahedronGeometry(0.7, 0), 0, 5.2, 0);
-    const S = 52, gate = 5;
-    const segLen = S - gate, segMid = (S + gate) / 2;
+    const S = 52;
     for (const side of [-1, 1]) {
       for (const half of [-1, 1]) {
-        // walls along x (z = ±S) and along z (x = ±S); every stretch between a gate and a tower breaks on its own
-        inPiece(newPiece('WALL', 400), () => {
-          k.box(stone, segLen, 12, 2.4, half * segMid, 2, side * S, { block: true });
-          for (let m = gate + 1.5; m < S - 4; m += 3) k.box(stoneDark, 1.4, 1.4, 2.4, half * m, 8.7, side * S, { collide: false });
-        });
-        inPiece(newPiece('WALL', 400), () => {
-          k.box(stone, 2.4, 12, segLen, side * S, 2, half * segMid, { block: true });
-          for (let m = gate + 1.5; m < S - 4; m += 3) k.box(stoneDark, 2.4, 1.4, 1.4, side * S, 8.7, half * m, { collide: false });
-        });
-      }
-      // gatehouses
-      for (const axis of ['x', 'z']) {
-        gateRoof(k, side, axis === 'x', S);
-        for (const edge of [-1, 1]) {
-          const along = edge * (gate + 1.1);
-          if (axis === 'x') k.box(stoneDark, 2.2, 10.5, 3.4, along, 5.25, side * S, { block: true });
-          else k.box(stoneDark, 3.4, 10.5, 2.2, side * S, 5.25, along, { block: true });
+        for (const alongX of [true, false]) {
+          inPiece(newPiece('WALL', 400), () => castleWall(k, side, alongX, S, half, stone, stoneDark));
         }
-        if (axis === 'x') k.box(stoneDark, gate * 2 + 4.4, 2, 3.4, 0, 9.5, side * S);
-        else k.box(stoneDark, 3.4, 2, gate * 2 + 4.4, side * S, 9.5, 0);
       }
+      for (const alongX of [true, false]) gate(k, side, alongX, S, stoneDark);
     }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {

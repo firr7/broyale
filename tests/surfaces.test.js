@@ -1,3 +1,4 @@
+import { castleWall, gate } from '../src/world/monuments.js';
 import { doorFrame, stairSlabEdge, parapet, roofJunction } from '../src/world/architecture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -87,5 +88,36 @@ test('Parapet rails cover the rectangular rim once, including all four corners',
   for (const [i, rail] of rails.entries()) for (const other of rails.slice(i + 1)) {
     const size = rail.clone().intersect(other).getSize(new Vector3());
     assert.ok(size.x * size.z < 1e-8);
+  }
+});
+
+test('Highcastle gates meet the walls and lintel without sharing exposed faces', () => {
+  for (const alongX of [true, false]) for (const side of [-1, 1]) {
+    const boxes = [], blocks = [];
+    const kit = {
+      box(mat, w, h, d, x, y, z, options) {
+        const [u, span] = alongX ? [x, w] : [z, d];
+        assert.equal(Math.sign(alongX ? z : x), side);
+        boxes.push({ left: u - span / 2, right: u + span / 2, options });
+      },
+      block(...args) { blocks.push(args); },
+    };
+    gate(kit, side, alongX, 52, 'trim');
+    const [left, right, lintel] = boxes;
+    assert.ok(left.options.block && right.options.block && lintel.options.collide);
+    assert.ok(Math.abs(left.right + 5) < 1e-6 && Math.abs(right.left - 5) < 1e-6);
+    assert.equal(lintel.left, -5);
+    assert.equal(lintel.right, 5);
+    for (const half of [-1, 1]) {
+      boxes.length = 0;
+      castleWall(kit, side, alongX, 52, half, 'wall', 'trim');
+      const end = half < 0 ? left.left : right.right;
+      const near = box => half < 0 ? box.right : box.left;
+      assert.ok(Math.abs(near(boxes[0]) - end) < 1e-6);
+      assert.ok(boxes.slice(1).every(box => half * (near(box) - end) > 0));
+      assert.deepEqual(blocks.pop(), alongX
+        ? [half * 28.5, side * 52, 23.5, 1.2, -4, 8]
+        : [side * 52, half * 28.5, 1.2, 23.5, -4, 8]);
+    }
   }
 });
