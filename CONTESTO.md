@@ -17,7 +17,7 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 
 ## Ultimo passaggio di consegne
 
-20 dicembre 2026. [PR 12](https://github.com/firr7/broyale/pull/12), ramo `claude/deltaplano-skydive`, aperta e non ancora unita a `main`. Il deltaplano si può richiudere in quota e scende più veloce. La [PR 11](https://github.com/firr7/broyale/pull/11) aveva corretto lo sfarfallio dei vialetti. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
+20 dicembre 2026. [PR 12](https://github.com/firr7/broyale/pull/12), ramo `claude/deltaplano-skydive`, unita a `main`. Il deltaplano si può richiudere in quota e scende più veloce. La [PR 11](https://github.com/firr7/broyale/pull/11) aveva corretto lo sfarfallio dei vialetti. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
 
 - **Struttura.** La [PR 1](https://github.com/firr7/broyale/pull/1) ha separato il gioco in moduli ES e introdotto configurazioni condivise, indici spaziali e test. La [PR 2](https://github.com/firr7/broyale/pull/2) distingue i pacchetti di GitHub Pages per tentativo di pubblicazione.
 - **Lancio.** Dopo l’uscita dal bus o dal furgone c’è la caduta libera. Spazio apre il deltaplano, che si apre anche automaticamente a 55 m dal terreno o da un tetto. Oltre 90 m (`GLIDER_CLOSE_HEIGHT`) Spazio lo richiude e si torna in caduta libera. Fra due pressioni servono 0,4 s. Il deltaplano scende a 4,6 m/s (`GLIDER_FALL_SPEED`, prima 3,7). I bot scendono 0,5 m/s più veloci e non richiudono il deltaplano. La caduta libera è un flag durante `gliding`, anche per i bot. Il bit 128 viene letto a ogni aggiornamento, quindi il protocollo non cambia.
@@ -30,7 +30,7 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 - **Rete e oggetti.** L’host genera e assegna il bottino a terra, dai forzieri e dai bot. Gli ospiti richiedono un ID. Un bot eliminato mentre beveva uno scudo causava copie senza quantità e interrompeva gli aggiornamenti successivi. Non ricreare il bottino a partire dal modello in mano. Per i limiti delle pile usa `gameplay/lootRules.js`. I messaggi di partita portano il round, le posizioni anche un numero progressivo. Il movimento remoto passa per `network/motion.js` e i bot per `network/botStream.js`.
 - **Verificato.** Sulla PR 12 passano i 35 test automatici, `npm run test:browser` e `npm run test:multiplayer`, con la firma della mappa invariata. Il test Chromium in `tools/smoke.mjs` ora prova apertura, doppio tocco, chiusura in quota, rifiuto a circa 70 m e discesa misurata a 4,6 m/s. Gli hook di debug `drop()`, `airInfo()` e `airHeight(h)` servono a questa prova.
 - **Da verificare.** Il trasporto di prova è simulato. La connessione WebRTC locale non ha prodotto candidati ICE. Su due dispositivi aggiornati controlla ingresso con codice, porte e pareti, scambio di scudi, distruzione di un muro e una seconda partita nella stessa lobby. Controlla anche che, quando un giocatore richiude il deltaplano, gli altri lo vedano di nuovo in caduta libera. Soglia di 90 m e velocità di 4,6 m/s sono da valutare giocando.
-- **Prossima attività.** Unire la PR 12 dopo la prova del proprietario. Nessuna altra funzionalità concordata. Coni e materiali multipli sono assenti nella versione verificata.
+- **Prossima attività.** Nessuna funzionalità successiva concordata. Coni e materiali multipli sono assenti nella versione verificata.
 
 ## Come funziona il gioco
 
@@ -61,7 +61,7 @@ Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per 
 
 - Per il codice esegui `npm test` e `npm run build`. Per modifiche visive o di gameplay usa anche `npm run test:browser` con Chromium disponibile. Per le animazioni controlla la vista da dietro e di fronte, sia da fermo sia in movimento.
 - Il [workflow](.github/workflows/main.yml) esegue test e build a ogni push su `main`, anche per la documentazione, e pubblica `dist/` su GitHub Pages. Il test Chromium è separato. Distingui sempre una PR aperta, una modifica unita a `main` e una pubblicazione riuscita.
-- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Nella PR 12 sono `skyfall-v59` e `skyfall-net-21`.
+- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Dalla PR 12 sono `skyfall-v59` e `skyfall-net-21`.
 
 ## Lasciare il progetto alla prossima chat
 
