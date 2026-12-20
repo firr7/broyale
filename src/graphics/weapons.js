@@ -140,13 +140,15 @@ function buildWeaponProto(model) {
     weaponGrips.shotgun = { r: new THREE.Vector3(0, -0.26, 0), l: new THREE.Vector3(0, -0.12, 0.95) };
   } else if (model === 'medkit') {
     const white = stdMat('#eef0e8', 0.55), red = stdMat('#d8443c', 0.5), strap = stdMat('#3b4a40', 0.8);
-    add(B(0.52, 0.36, 0.22), white, 0, 0.18, 0);
+    // Stack the shell on the red base so only red faces downwards.
+    const baseHeight = 0.04, shellHeight = 0.36 - baseHeight;
+    add(B(0.54, baseHeight, 0.24), red, 0, baseHeight / 2, 0);
+    add(B(0.52, shellHeight, 0.22), white, 0, baseHeight + shellHeight / 2, 0);
     for (const z of [0.115, -0.115]) {
       add(B(0.09, 0.24, 0.02), red, 0, 0.18, z);
       add(B(0.24, 0.09, 0.02), red, 0, 0.18, z);
     }
     add(B(0.26, 0.05, 0.07), strap, 0, 0.39, 0);
-    add(B(0.54, 0.04, 0.24), red, 0, 0.02, 0);
     muzzleY = 0.2;
     weaponGrips.medkit = { r: new THREE.Vector3(-0.24, 0.12, 0), l: new THREE.Vector3(0.24, 0.16, 0) };
   } else if (model === 'bandage') {

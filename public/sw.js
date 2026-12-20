@@ -1,4 +1,4 @@
-const CACHE = 'skyfall-v60';
+const CACHE = 'skyfall-v61';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {

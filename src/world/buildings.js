@@ -1,3 +1,4 @@
+import { addWindow } from './windows.js';
 import { SpatialGrid } from '../core/spatialGrid.js';
 import { facade, skyline, ridgeHeight } from './architecture.js';
 import * as THREE from 'three';
@@ -117,21 +118,8 @@ function makeBuilding(x, z, angle, { place, w, d, h = 7, wallHex, roofHex }) {
     }
   };
   /** Frame, glass and sill for a window opening in an exterior wall. */
-  const windowDeco = (axis, pos, o, outward) => {
-    const fw = 0.24, depth = WALL_T + 0.22, cy = (o.b + o.t) / 2, hgt = o.t - o.b;
-    const along = (u, v, su, sv, sd, m = trim, off = 0) => {
-      if (axis === 'x') box(m, su, sv, sd, u, v, pos + off);
-      else box(m, sd, sv, su, pos + off, v, u);
-    };
-    along(o.c - o.w / 2 - fw / 2, cy, fw, hgt + fw * 2, depth);
-    along(o.c + o.w / 2 + fw / 2, cy, fw, hgt + fw * 2, depth);
-    along(o.c, o.t + fw / 2, o.w, fw, depth);
-    along(o.c, o.b - fw / 2, o.w + 0.5, fw, depth + 0.35, trim, outward * 0.15);
-    along(o.c, cy, 0.14, hgt, 0.18);
-    along(o.c, cy, o.w, 0.14, 0.18);
-    if (axis === 'x') { const g = new THREE.BoxGeometry(o.w, hgt, 0.06); g.translate(o.c, cy, pos); put(mats.glass, g, false, true); }
-    else { const g = new THREE.BoxGeometry(0.06, hgt, o.w); g.translate(pos, cy, o.c); put(mats.glass, g, false, true); }
-  };
+  const windowDeco = (axis, pos, o, outward) =>
+    addWindow(box, put, trim, mats.glass, WALL_T, axis, pos, o, outward, 'house');
 
   const big = w >= 19;
   const partitionX = big ? w * 0.14 : null;
@@ -359,20 +347,8 @@ function makeBlock(x, z, angle, { place, w, d, floors = 2, roof = 'flat', wallHe
       }
     }
   };
-  const windowDeco = (axis, pos, o, outward) => {
-    const fw = 0.22, depth = WALL_T + 0.2, cy = (o.b + o.t) / 2, hgt = o.t - o.b;
-    const along = (u, v, su, sv, sd, m = trim, off = 0) => {
-      if (axis === 'x') box(m, su, sv, sd, u, v, pos + off, { collide: false });
-      else box(m, sd, sv, su, pos + off, v, u, { collide: false });
-    };
-    along(o.c - o.w / 2 - fw / 2, cy, fw, hgt + fw * 2, depth);
-    along(o.c + o.w / 2 + fw / 2, cy, fw, hgt + fw * 2, depth);
-    along(o.c, o.t + fw / 2, o.w, fw, depth);
-    along(o.c, o.b - fw / 2, o.w + 0.4, fw, depth + 0.3, trim, outward * 0.12);
-    if (!modern) along(o.c, cy, 0.12, hgt, 0.16);
-    if (axis === 'x') { const g = new THREE.BoxGeometry(o.w, hgt, 0.06); g.translate(o.c, cy, pos); put(mats.glass, g, false, true); }
-    else { const g = new THREE.BoxGeometry(0.06, hgt, o.w); g.translate(pos, cy, o.c); put(mats.glass, g, false, true); }
-  };
+  const windowDeco = (axis, pos, o, outward) =>
+    addWindow(box, put, trim, mats.glass, WALL_T, axis, pos, o, outward, modern ? 'modern' : 'classic');
   const big = modern;
   const winRow = (len, y0) => {
     const ww = big ? 3.2 : 2.4, b = y0 + (big ? 1.5 : 2.1), t = y0 + (big ? 4.9 : 4.6);
