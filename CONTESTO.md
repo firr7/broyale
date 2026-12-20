@@ -17,7 +17,7 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 
 ## Ultimo passaggio di consegne
 
-20 dicembre 2026. [PR 25](https://github.com/firr7/broyale/pull/25), ramo `claude/lobby-squadra`, aperta e non ancora unita a `main`. La lobby mostra un palco 3D con la squadra schierata. L’ultima modifica unita è la [PR 24](https://github.com/firr7/broyale/pull/24) sulla camera in discesa. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
+20 dicembre 2026. [PR 25](https://github.com/firr7/broyale/pull/25), ramo `claude/lobby-squadra`, unita a `main`. La lobby mostra un palco 3D con la squadra schierata. La precedente è la [PR 24](https://github.com/firr7/broyale/pull/24) sulla camera in discesa. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
 
 - **Struttura.** La [PR 1](https://github.com/firr7/broyale/pull/1) ha separato il gioco in moduli ES e introdotto configurazioni condivise, indici spaziali e test. La [PR 2](https://github.com/firr7/broyale/pull/2) distingue i pacchetti di GitHub Pages per tentativo di pubblicazione.
 - **Open beta.** Livelli 1–100 salvati per browser in `skyfall.beta.xp`. Regole in `src/match/progression.js`, lobby e salvataggio in `src/ui/progression.js`. Solo `finishMatch` assegna XP una volta per risultato, esclusa la disconnessione del leader. Nessun account o database remoto.
@@ -41,7 +41,7 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 - **Rete e oggetti.** L’host genera e assegna il bottino a terra, dai forzieri e dai bot. Gli ospiti richiedono un ID. Un bot eliminato mentre beveva uno scudo causava copie senza quantità e interrompeva gli aggiornamenti successivi. Non ricreare il bottino a partire dal modello in mano. Per i limiti delle pile usa `gameplay/lootRules.js`. I messaggi di partita portano il round, le posizioni anche un numero progressivo. Il movimento remoto passa per `network/motion.js` e i bot per `network/botStream.js`.
 - **Verificato.** Sulla PR 25 passano i 47 test automatici, `npm run test:browser` e `npm run test:multiplayer`, con la firma della mappa invariata. Con l’hook `stageInfo()` il test Chromium prova il palco in Solo e in Squad: due IA aggiunte dai "+", nomi a schermo, fuori dal pannello e senza sovrapporsi. Il test multiplayer prova la vista dell’ospite. Restano le prove di deltaplano e camera in discesa (`airInfo()`, `camInfo()`). Screenshot controllati su 1280×720, 1920×1080, 1024×768, 844×390 e 390×844.
 - **Da verificare.** Il trasporto di prova è simulato. La connessione WebRTC locale non ha prodotto candidati ICE. Su due dispositivi aggiornati controlla ingresso con codice, porte e pareti, scambio di scudi, distruzione di un muro e una seconda partita nella stessa lobby. Controlla anche che, quando un giocatore richiude il deltaplano, gli altri lo vedano di nuovo in caduta libera. Soglia di 90 m e velocità di 4,6 m/s sono da valutare giocando. Valuta giocando anche distanza e altezza della camera in discesa, su computer e su telefono. Nella lobby gli amici hanno lo stesso aspetto del giocatore, come già succede in partita.
-- **Prossima attività.** Unire la PR 25 dopo la prova del proprietario. Nessuna altra funzionalità concordata. Coni e materiali multipli sono assenti nella versione verificata.
+- **Prossima attività.** Nessuna funzionalità successiva concordata. Proposta aperta: dare agli amici un aspetto diverso dal giocatore, nella lobby e in partita. Coni e materiali multipli sono assenti nella versione verificata.
 
 ## Come funziona il gioco
 
@@ -72,7 +72,7 @@ Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per 
 
 - Per il codice esegui `npm test` e `npm run build`. Per modifiche visive o di gameplay usa anche `npm run test:browser` con Chromium disponibile. Per le animazioni controlla la vista da dietro e di fronte, sia da fermo sia in movimento.
 - Il [workflow](.github/workflows/main.yml) esegue test e build a ogni push su `main`, anche per la documentazione, e pubblica `dist/` su GitHub Pages. Il test Chromium è separato. Distingui sempre una PR aperta, una modifica unita a `main` e una pubblicazione riuscita.
-- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Su `main` le versioni sono `skyfall-v71` e `skyfall-net-21`. La PR 25 porta la cache a `skyfall-v72`.
+- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Le versioni sono `skyfall-v72` e `skyfall-net-21`.
 
 ## Lasciare il progetto alla prossima chat
 
