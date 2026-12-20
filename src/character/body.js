@@ -35,8 +35,28 @@ const cg = {
   hitHead: new THREE.SphereGeometry(0.5, 8, 6),
 };
 const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
-const blobGeometry = new THREE.CircleGeometry(0.95, 16).rotateX(-Math.PI / 2);
-const blobMaterial = new THREE.MeshBasicMaterial({ color: '#0a120c', transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+// A single soft footprint shared by the player, bots and remote characters.
+// Fade to zero before the edge of the quad, even with linear filtering.
+function makeShadowMap() {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const r = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2);
+      const alpha = 1 - THREE.MathUtils.smoothstep(r, 0, 0.97);
+      pixels[(y * size + x) * 4 + 3] = Math.round(255 * alpha);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.minFilter = map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+const blobGeometry = new THREE.PlaneGeometry(1.9, 1.9).rotateX(-Math.PI / 2);
+const blobMaterial = new THREE.MeshBasicMaterial({
+  color: '#0a120c', map: makeShadowMap(), transparent: true, opacity: 0.2,
+  depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+});
 // every character part is baked into a few vertex-coloured meshes (one per bone) sharing this material:
 // lots of detail, very few draw calls
 const characterMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
