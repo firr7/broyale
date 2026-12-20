@@ -1,6 +1,6 @@
-import * as THREE from 'three';
-import { MAX_COAST, ISLANDS, landEdge, PLAY_EDGE } from '../world/terrain.js';
-import { TAU, clamp, lerp } from '../core/math.js';
+import { configureRoute } from './busRoute.js';
+import { ISLANDS } from '../world/terrain.js';
+import { TAU, clamp } from '../core/math.js';
 import { setCharacterVisible, resetRig } from '../character/avatar.js';
 import { playSample } from '../engine/audio.js';
 import { BUS_SCALE } from '../graphics/vehicles.js';
@@ -18,28 +18,7 @@ import { isClient } from '../network/session.js';
    Bus
    ===================================================================== */
 function planBusRoute() {
-  const angle = Math.random() * TAU;
-  const dir = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-  const perp = new THREE.Vector3(-dir.z, 0, dir.x);
-  const offset = (Math.random() - 0.5) * 140;
-  const isl = matchIsland, edge = isl.max + 40;
-  busRoute.dir.copy(dir);
-  busRoute.start.copy(dir).multiplyScalar(-edge).addScaledVector(perp, offset * (isl.max / MAX_COAST));
-  busRoute.end.copy(dir).multiplyScalar(edge).addScaledVector(perp, offset * (isl.max / MAX_COAST));
-  busRoute.start.x += isl.x; busRoute.start.z += isl.z;
-  busRoute.end.x += isl.x; busRoute.end.z += isl.z;
-  // the doors are open only over the island itself: inside the edge of the play area (jumping before it used to
-  // throw you onto the edge, in front of the bus)
-  let first = -1, last = -1;
-  for (let i = 0; i <= 400; i++) {
-    const t = i / 400;
-    const x = lerp(busRoute.start.x, busRoute.end.x, t), z = lerp(busRoute.start.z, busRoute.end.z, t);
-    if (landEdge(x, z) < PLAY_EDGE - 0.05) { if (first < 0) first = t; last = t; }
-  }
-  if (first < 0) { first = 0.3; last = 0.7; }
-  busRoute.dropIn = first * match.busLength;
-  busRoute.dropOut = last * match.busLength;
-  busRoute.autoDrop = Math.max(busRoute.dropIn + 4, busRoute.dropOut - 0.8);
+  configureRoute(busRoute, matchIsland, match.busLength, Math.random() * TAU, (Math.random() - 0.5) * 140);
   busRoute.done = false;
   busRoute.left = false;
 }
