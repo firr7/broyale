@@ -67,7 +67,7 @@ function startUse() {
   if (info.kind === 'health' && player.health >= info.cap) { showToast(info.cap < 100 ? 'BANDAGES ONLY HEAL UP TO 75' : 'HEALTH IS ALREADY FULL'); return; }
   if (player.sprinting) return;
   player.using = { slot: player.active, name: slot.name, start: match.time, end: match.time + info.use };
-  playTone(info.kind === 'shield' ? 520 : 380, 0.1, 0.06, 'sine');
+  if (!sounds[info.kind === 'shield' ? 'drink' : 'heal']) playTone(info.kind === 'shield' ? 520 : 380, 0.1, 0.06, 'sine');
   syncHud();
 }
 

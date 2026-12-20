@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { scene } from '../engine/scene.js';
 import { MAX_COAST, ISLANDS, landEdge } from '../world/terrain.js';
 import { TAU, clamp, lerp } from '../core/math.js';
-import { playTone } from '../engine/audio.js';
 import { stormPhases, arenaPhases } from '../config/storm.js';
 import { bus } from './actors.js';
 import { match } from './session.js';
@@ -147,7 +146,6 @@ function updateStorm(dt) {
       storm.fromCenter.copy(storm.center);
       storm.fromRadius = storm.radius;
       showToast('THE STORM IS CLOSING IN');
-      playTone(170, 0.5, 0.14, 'sawtooth');
     }
   } else if (storm.stage === 'shrink') {
     const t = clamp(storm.stageTime / phase.shrink, 0, 1);

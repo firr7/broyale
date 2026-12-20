@@ -16,6 +16,7 @@ import { weaponGrips } from '../graphics/weapons.js';
 import { DEFAULT_SKINS } from '../character/body.js';
 import { playerModel, setFingerCurl, fingerAxis } from '../character/skin.js';
 import { makeCharacter, setCharacterVisible, resetRig, placeBlob, animateCharacter } from '../character/avatar.js';
+import { activeLoop } from '../engine/actionAudio.js';
 import { audioCtx, sounds, voices, reloadSources } from '../engine/audio.js';
 import { busSound } from '../engine/busAudio.js';
 import { matchIsland } from '../match/storm.js';
@@ -221,7 +222,7 @@ function installDebugHooks() {
       });
     },
     turnBot(i, a) { bots[i].facing += a; },
-    soundInfo: () => ({ loaded: Object.keys(sounds), ctx: audioCtx ? audioCtx.state : 'none', bus: !!busSound, reloadQueued: reloadSources.length, voices }),
+    soundInfo: () => ({ loop: activeLoop(), loaded: Object.keys(sounds), ctx: audioCtx ? audioCtx.state : 'none', bus: !!busSound, reloadQueued: reloadSources.length, voices }),
     handDebug(i) {
       const ch = bots[i].mesh, rig = ch.userData.rig, sk = ch.userData.skin;
       const wi = playerModel.boneNames.findIndex((n) => n === 'WristR' || n === 'Wrist.R');

@@ -85,11 +85,15 @@ try {
   assert.equal(solo.state, 'bus');
   assert.ok(solo.houses > 0 && solo.pieces > 0);
 
+  const sound = () => page.evaluate(() => window.__game.soundInfo());
+  await page.waitForFunction(() => ['storm', 'exit', 'dive', 'glider', 'drink', 'heal']
+    .every(name => window.__game.soundInfo().loaded.includes(name)));
   // Way down: Space opens the glider, folds it back into skydiving while high up, and not below GLIDER_CLOSE_HEIGHT.
   const air = () => page.evaluate(() => window.__game.airInfo());
   const settle = (key) => page.waitForFunction((k) => window.__game.airInfo()[k] > 0.45, key);
   await page.evaluate(() => window.__game.drop());
   await settle('skydiveTime');
+  assert.equal((await sound()).loop, 'dive');
   await page.keyboard.press('Space');
   const opened = await air();
   assert.ok(!opened.skydive && opened.glider, 'Space opens the glider');
@@ -98,6 +102,7 @@ try {
   await page.keyboard.press('Space');
   if (quick.gliderTime < 0.35) assert.ok(!(await air()).skydive, 'A second press right away keeps the glider');
   await settle('gliderTime');
+  assert.equal((await sound()).loop, null);
   const g0 = await air();
   await page.waitForFunction((t) => window.__game.airInfo().time > t + 0.8, g0.time);
   const g1 = await air();
@@ -117,6 +122,10 @@ try {
   await page.evaluate(() => window.__game.land());
   await page.waitForFunction(() => window.__game.state() === 'ground');
   console.log('Solo', solo);
+  await page.evaluate(() => window.__game.item('SMALL SHIELD'));
+  assert.ok(await page.evaluate(() => window.__game.useItem()));
+  await page.waitForFunction(() => window.__game.soundInfo().loop === 'drink');
+  await page.waitForFunction(() => window.__game.vsInfo().shield === 25 && !window.__game.soundInfo().loop);
 
   const play = await page.evaluate(({ cost, G, H }) => {
     const g = window.__game;

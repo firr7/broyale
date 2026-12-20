@@ -19,8 +19,10 @@ function initAudio() {
   if (audioCtx) loadSounds();
 }
 
-/* ---- recorded sounds (public/sounds): pistol and rifle shots, reload, the bus engine ---- */
+/* ---- MP3 samples in public/sounds ---- */
 const SOUND_FILES = {
+  storm: './sounds/storm.mp3', exit: './sounds/exit.mp3', dive: './sounds/dive.mp3',
+  glider: './sounds/glider.mp3', drink: './sounds/drink.mp3', heal: './sounds/heal.mp3',
   pistol: './sounds/pistol.mp3', rifle: './sounds/rifle.mp3', burst: './sounds/burst.mp3', shotgun: './sounds/shotgun.mp3',
   pickaxe: './sounds/pickaxe.mp3', pickhit: './sounds/pickhit.mp3', dry: './sounds/dry.mp3', equip: './sounds/equip.mp3',
   reload: './sounds/reload.mp3', bus: './sounds/bus.mp3',
