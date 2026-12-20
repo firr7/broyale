@@ -799,6 +799,13 @@ kbd { border: 0; border-radius: 3px; background: rgba(255,255,255,.92); color: v
   width: 11cqw; height: 11cqw; padding: 1.3cqw; fill: currentColor; border-radius: 50%;
   background: #0c192dcc; box-shadow: 0 1px 3px #07111f66;
 }
+#storm-countdown {
+  margin-top: 5cqw; display: flex; align-items: center; justify-content: space-between;
+  background: linear-gradient(105deg, #342068f5, #862bb8f5); border-left: 3px solid #e5beff;
+  padding: 2cqw 5cqw; box-shadow: 0 2px 6px #09142455; transform: skewX(-5deg);
+  font: 800 8cqw/1 'Barlow Condensed', sans-serif; letter-spacing: .025em;
+}
+#storm-seconds { color: #ffe475; font: 400 12cqw/1.2 var(--head); }
 #storm-panel.shrinking { color: #ffdd90; }
 #storm-panel.shrinking svg { background: #872859e0; }
 .storm-strip { align-self: stretch; margin-bottom: 8px; }

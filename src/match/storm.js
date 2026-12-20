@@ -175,6 +175,10 @@ function updateStormHud() {
   if (storm.stage === 'wait') { label = 'STORM CLOSES IN'; time = formatClock(Math.ceil(storm.remaining)); progress = storm.stageTime / phase.wait; }
   else if (storm.stage === 'shrink') { label = 'STORM SHRINKING'; time = formatClock(Math.ceil(storm.remaining)); progress = storm.stageTime / phase.shrink; }
   else { label = 'FINAL ZONE'; time = '—'; progress = 1; }
+  const seconds = Math.ceil(storm.remaining);
+  const countdown = storm.stage === 'wait' && seconds > 0 && seconds <= 5;
+  ui['storm-countdown'].classList.toggle('hidden', !countdown);
+  if (countdown) setText(ui['storm-seconds'], seconds + 's');
   setText(ui['storm-label'], label);
   setText(ui['storm-time'], time);
   setText(ui['map-storm-time'], time);
