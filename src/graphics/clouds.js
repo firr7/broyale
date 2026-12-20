@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { scene } from '../engine/scene.js';
 import { TAU, rand } from '../core/math.js';
+import { sharedVertices } from './sharedVertices.js';
 
 /* =====================================================================
    Clouds (give the bus flight a strong sense of speed)
    ===================================================================== */
 const cloudCount = 150;
 const clouds = new THREE.InstancedMesh(
-  new THREE.IcosahedronGeometry(1, 1),
+  sharedVertices(new THREE.IcosahedronGeometry(1, 1)),
   new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.8, flatShading: true, depthWrite: false }),
   cloudCount,
 );

@@ -93,9 +93,14 @@ I test automatici verificano configurazione, bottino, tempesta, località, ricer
 npx playwright-core install chromium
 npm run test:browser
 npm run test:multiplayer
+npm run test:matches
 ```
 
 Il test ricompila, avvia un server locale temporaneo e verifica il modello del personaggio, la presa delle dita lungo due colpi alternati, il passaggio al fucile, le modifiche a muri, pavimenti e rampe, la quota del pianerottolo e le tre modalità con bot. Usa gli strumenti di debug per accelerare l’atterraggio e provocare le eliminazioni. Per il multiplayer reale verifica su due dispositivi ingresso con codice, avvio, costruzione condivisa, uscita e rientro.
+
+Il test Chromium prova anche un telefono in orizzontale da 667 px. Un dito tiene la freccia avanti mentre un altro gira la visuale, e la barra degli oggetti resta lontana dai pulsanti touch.
+
+`npm run test:matches` fa giocare ai bot partite intere: Solo, Squad con 3 compagni IA, Versus con 5 avversari IA e un’altra Solo senza ricaricare. Ogni fotogramma vale 0,1 s di gioco e non si disegna nulla. Il giocatore è invulnerabile e resta dove atterra, quindi alcune partite durano più dei 7 minuti della tempesta: l’ultimo bot deve uscire dalla zona per cercarlo. Il test fallisce per errori nella pagina, posizioni non numeriche, bot sotto il terreno, partite che non finiscono o oggetti della scena che crescono fra due partite. Richiede circa 7 minuti.
 
 Il test multiplayer usa due pagine Chromium e sostituisce PeerJS solo nel server Vite di prova. Usa 75 ms di latenza per tratta, scarta un campione di posizione ogni quattro e simula una coda piena. Il confronto del bottino attende le posizioni di arrivo confermate e le risposte alle raccolte automatiche. Verifica anche una rivincita senza ricaricare. Il test di produzione conserva il rendering. Quello di rete lo disabilita per isolare la simulazione.
 
@@ -110,6 +115,9 @@ Il test multiplayer usa due pagine Chromium e sostituisce PeerJS solo nel server
 - La griglia in `core/spatialGrid.js` conserva le aree di terreno in ordine di generazione e indicizza i forzieri in base alle coordinate. L’apertura viene controllata al momento della ricerca. I pareggi mantengono l’ordine originale.
 - Nel test sintetico con 380 forzieri e 2.000 ricerche, la griglia ha esaminato 28.829 candidati contro 760.000, con lo stesso risultato per ogni ricerca. Il dato riguarda le ricerche e non permette di stimare gli FPS.
 - Il confronto con la versione iniziale ha confermato 143 edifici, 4.526 elementi distruttibili e 3.000 campioni di altezza identici. Le prove locali della sincronizzazione con trasporto simulato hanno coperto l’ingresso e il muro condiviso. La connessione WebRTC diretta è scaduta nell’ambiente di prova.
+- Le chiome degli alberi e le nuvole usano `graphics/sharedVertices.js`. Three.js costruisce le sfere sfaccettate (`IcosahedronGeometry` con dettaglio 1) con tre vertici per triangolo. Una chioma passa da 240 a 42 vertici con gli stessi triangoli, posizioni e normali. Per le 1.950 chiome sono circa 386.000 vertici in meno a ogni fotogramma. Vale solo per materiali senza texture, perché le coordinate UV vengono eliminate.
+- Misura di dicembre 2026, a terra in Chromium a 1280×720: circa 800.000 triangoli e 90–115 chiamate di disegno per fotogramma, con qualsiasi livello grafico. Il livello `fast` riduce solo la risoluzione. Vegetazione (circa 290.000 triangoli) e terreno (156.000) vengono disegnati per intero anche dietro la camera, perché Three.js scarta solo oggetti interi. Dividerli in riquadri da 150–250 m dimezzerebbe i triangoli della vegetazione, ma aggiungerebbe 80–160 chiamate di disegno: va valutato con un profilo su telefono. I grandi pezzi uniti degli edifici non condividono i vertici (fino al 35% in più, in un caso il 77%). La distruzione però nasconde i pezzi per intervalli di vertici, quindi indicizzarli richiede un altro metodo per nasconderli.
+- In un profilo della CPU durante una partita accelerata con 30 bot, la logica di gioco richiede in media 0,9 ms per fotogramma (massimo 10 ms). Il limite è la grafica, non la simulazione.
 - Vite produce file separati per Three.js, codice di gioco, PeerJS e debug. Il pacchetto Three.js supera la soglia di avviso di 500 kB. La separazione consente di riusare il file nella cache HTTP quando il suo contenuto resta invariato. Il primo caricamento richiede comunque il motore 3D.
 
 ## Paracadutismo

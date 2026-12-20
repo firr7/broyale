@@ -13,7 +13,7 @@ import { setCharacterVisible } from '../character/avatar.js';
 import { player } from '../match/player.js';
 import { match, busRoute, pitchMin, pitchMax } from '../match/session.js';
 import { ui, fullMapCtx, FULL_MAP, setText } from '../ui/dom.js';
-import { updatePhase, countAlive, syncHud } from '../ui/hud.js';
+import { updatePhase, countAlive, syncTouchToggles, syncHud } from '../ui/hud.js';
 import { updateBus, busDoorsOpen } from '../match/drop.js';
 import { finishMatch } from '../match/result.js';
 import { updateDrops } from '../gameplay/loot.js';
@@ -91,6 +91,7 @@ function frame(render) {
     }
     if (match.hitMarkerTimer > 0) match.hitMarkerTimer -= dt;
     updateCrosshair(dt);
+    syncTouchToggles();
     updateBuildGhost();
     updatePieceHud();
     if (player.reloading) setText(ui['ammo-count'], 'RELOADING…');
@@ -113,7 +114,7 @@ function frame(render) {
   updateDamageNumbers(dt);
   updateCollapses();
   // the island's shadows are drawn once; redrawn (not too often) after something was built or broken
-  if (render && lastFrameAt - lastShadowAt > (graphicsLevel === 'fast' ? 1500 : 600) && shadowsWanted()) {
+  if (render && lastFrameAt - lastShadowAt > (graphicsLevel === 'fast' ? 1500 : 600) && shadowsWanted(camera.position)) {
     renderer.shadowMap.needsUpdate = true;
     sun.shadow.needsUpdate = true;
     lastShadowAt = lastFrameAt;
