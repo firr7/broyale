@@ -31,6 +31,7 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Piccone a due mani | `config/pickaxe.js`, `character/pickaxe.js` | `graphics/weapons.js`, `character/avatar.js`, `character/skin.js` |
 | Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js` |
 | Inventario e interfaccia | `gameplay/inventory.js`, `ui/inventory.js` | `ui/hud.js`, `ui/map.js`, `style.css`, `../index.html` |
+| Lobby: palco e squadra in 3D | `graphics/lobbyStage.js` | `network/lobby.js` (`setStageMembers`, `addAiMember`), `graphics/camera.js`, `engine/loop.js`, `style.css` (`.stage-tag`, `.stage-plus`) |
 | Partite online | `network/lobby.js`, `network/sync.js` | `network/session.js`, `network/protocol.js`, `network/loot.js`, `network/botStream.js`, `network/motion.js` |
 
 ## Armi e località
@@ -51,6 +52,8 @@ La spiaggia fa parte del terreno. La fascia di acqua bassa segue la quota del ma
 2. `match/lifecycle.js` prepara ogni round. Mantieni qui il ripristino degli stati che devono sopravvivere solo per una partita. La scelta del menu è `match.lobbyMode`, la modalità effettiva è `match.mode`.
 3. `engine/loop.js` aggiorna giocatore, simulazione, rete, interfaccia e rendering. L’host calcola bot e tempesta. Gli ospiti ricevono gli aggiornamenti. I tempi della simulazione sono espressi in secondi.
 4. `match/result.js` gestisce il risultato. `match/menu.js` riporta alla lobby. Per verificare un ripristino, gioca due round consecutivi senza ricaricare la pagina.
+
+Nel menu `engine/loop.js` disegna `lobbyScene` di `graphics/lobbyStage.js` al posto dell’isola. L’isola viene disegnata una volta all’avvio da una vista alta, e di nuovo quando arriva il modello del personaggio, così shader e ombre sono pronti per la prima partita. Il palco ha personaggi propri: tu nello slot 0, gli altri nell’ordine della lobby. L’AI numero k usa l’aspetto del bot k della partita. La camera cerca il rettangolo lasciato libero da `.lobby-right`, `.beta-card` e `.lobby-news` e vi inquadra il gruppo. Se il rettangolo è troppo piccolo, come su un telefono in verticale con la squadra aperta, il gruppo resta dietro i pannelli senza nomi. In Squad e Versus la classe `party` su `#menu` nasconde la scheda delle novità.
 
 Il progetto mantiene una scena e una partita attiva per scheda. I moduli condividono stato tramite import espliciti. Per estendere il gioco, tieni le regole indipendenti da DOM e renderer quando possibile. Se due moduli richiedono funzioni l’uno dell’altro, estrai i dati comuni o passa il comportamento come parametro.
 

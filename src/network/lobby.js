@@ -17,6 +17,7 @@ import { damagePlayer, damageBot } from '../combat/damage.js';
 import { squadColors } from '../ui/dom.js';
 import { MATE_NAMES, saveName, cleanName, squad, makeCode, joinStatus, NET_VERSION, netSupported, peerOptions, peerIdFor, net, loadPeer, r2 } from './session.js';
 import { broadcast, sendTo } from './transport.js';
+import { setStageMembers } from '../graphics/lobbyStage.js';
 import { receivePlayerState, applySnapshot } from './sync.js';
 import { creditElimination } from './results.js';
 
@@ -364,6 +365,16 @@ function updatePlayLabel() {
     : match.lobbyMode === 'versus' ? `VERSUS · ${squad.members.length} PLAYER${squad.members.length > 1 ? 'S' : ''}` : 'SOLO';
 }
 
+/** The leader fills the next open seat with an AI teammate (Squad) or opponent (Versus). */
+function addAiMember() {
+  if (net.role === 'client' || !isParty() || squad.members.length >= partyMax()) return;
+  const taken = new Set(squad.members.map((m) => m.name));
+  const free = MATE_NAMES.filter((n) => !taken.has(n));
+  squad.members.push({ name: free[Math.floor(Math.random() * free.length)] || `AI ${squad.members.length + 1}`, bot: true });
+  renderLobby();
+  broadcastLobby();
+}
+
 function renderLobby() {
   const list = $('#squad-slots');
   list.textContent = '';
@@ -385,13 +396,7 @@ function renderLobby() {
         add.type = 'button';
         add.className = 'add-mate';
         add.innerHTML = versus ? '<span>+</span> ADD AI OPPONENT' : '<span>+</span> ADD AI TEAMMATE';
-        add.addEventListener('click', () => {
-          const taken = new Set(squad.members.map((m) => m.name));
-          const free = MATE_NAMES.filter((n) => !taken.has(n));
-          squad.members.push({ name: free[Math.floor(Math.random() * free.length)] || `AI ${i + 1}`, bot: true });
-          renderLobby();
-          broadcastLobby();
-        });
+        add.addEventListener('click', addAiMember);
         li.append(add);
       } else {
         const open = document.createElement('small');
@@ -474,6 +479,9 @@ function renderLobby() {
   $('#join-label').textContent = net.role === 'client' ? (versus ? 'VERSUS LOBBY' : 'SQUAD') : versus ? 'JOIN A FRIEND\'S MATCH' : 'JOIN A FRIEND\'S SQUAD';
   $('#leave-squad').textContent = versus ? 'LEAVE LOBBY' : 'LEAVE SQUAD';
   updatePlayLabel();
+  // the 3D line-up in the lobby follows the same list
+  $('#menu').classList.toggle('party', isParty());
+  setStageMembers(members, { party: isParty(), versus, leader, onAdd: addAiMember });
 }
 
 function showModeCards() {

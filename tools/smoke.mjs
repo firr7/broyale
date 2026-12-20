@@ -76,6 +76,40 @@ try {
   assert.deepEqual(poses.left, ['pick', 'pick', -1]);
   assert.deepEqual(poses.rifle.slice(0, 2), ['grip', 'fore']);
   console.log('Pickaxe', poses);
+
+  // Lobby stage: you on the middle pad in Solo; in Squads the teammates stand beside you, each with a name over
+  // the head, and the open pads show "+" (which adds an AI teammate). Names stay clear of the panels and of each other.
+  const stage = () => page.evaluate(() => window.__game.stageInfo());
+  const settled = (n) => page.waitForFunction((k) => { const s = window.__game.stageInfo(); return s.length === k && s[0].shown && s[0].settled; }, n);
+  await settled(1);
+  const soloStage = await stage();
+  assert.ok(soloStage[0].you && soloStage[0].tag, 'You stand on the stage with your name');
+  await page.evaluate(() => document.querySelector('#squad-mode').click());
+  await settled(4);
+  for (let k = 0; k < 2; k++) await page.evaluate(() => document.querySelector('.stage-plus:not([hidden])').click());
+  await page.waitForFunction(() => window.__game.stageInfo().filter((s) => s.shown).length === 3);
+  await settled(4);
+  const lineup = await stage();
+  const layout = await page.evaluate(() => {
+    const r = document.querySelector('.lobby-right').getBoundingClientRect();
+    return { w: innerWidth, h: innerHeight, panel: [r.left, r.top, r.right, r.bottom], aiRows: document.querySelectorAll('.squad-slot.mate').length };
+  });
+  const apart = (a, b) => a[2] <= b[0] || a[0] >= b[2] || a[3] <= b[1] || a[1] >= b[3];
+  assert.equal(layout.aiRows, 2, 'The "+" on the stage adds AI teammates to the squad list');
+  assert.deepEqual(lineup.map((s) => s.shown), [true, true, true, false]);
+  assert.ok(lineup[0].you && !lineup[1].you && lineup[1].bot, 'You in the middle, teammates beside you');
+  for (const s of lineup) {
+    assert.ok(s.tag && s.tag[0] >= 0 && s.tag[1] >= 0 && s.tag[2] <= layout.w && s.tag[3] <= layout.h, `Name or "+" on screen ${JSON.stringify(s)}`);
+    assert.ok(apart(s.tag, layout.panel), `Name or "+" clear of the squad panel ${JSON.stringify(s)}`);
+  }
+  for (let i = 0; i < lineup.length; i++) for (let j = i + 1; j < lineup.length; j++) assert.ok(apart(lineup[i].tag, lineup[j].tag), 'Names do not overlap');
+  console.log('Stage', lineup.map((s) => [s.name, s.head.map(Math.round)]));
+  // back to Solo with just you, as the rest of the test expects
+  await page.evaluate(() => {
+    while (document.querySelector('.squad-slot .remove')) document.querySelector('.squad-slot .remove').click();
+    document.querySelector('#solo-mode').click();
+  });
+  await settled(1);
   const solo = await page.evaluate(() => {
     document.querySelector('#play-button').click();
     const g = window.__game;

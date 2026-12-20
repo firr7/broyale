@@ -1,13 +1,13 @@
 import { settleAim } from '../combat/feedback.js';
 import * as THREE from 'three';
 import { scene, camera, settings } from '../engine/scene.js';
-import { coastRadius, locations, terrainY } from '../world/terrain.js';
+import { terrainY } from '../world/terrain.js';
 import { buildsNear, buildOcc, buildRayHit } from '../building/structures.js';
-import { houses, cameraCandidates, STOREY } from '../world/buildings.js';
+import { cameraCandidates, STOREY } from '../world/buildings.js';
 import { houseAt } from '../world/floors.js';
 import { clamp, lerp, approach } from '../core/math.js';
-import { setCharacterVisible, placeBlob, animateCharacter } from '../character/avatar.js';
-import { bus, playerMesh, playerGlider } from '../match/actors.js';
+import { bus, playerMesh } from '../match/actors.js';
+import { updateLobbyStage, STAGE_FOV } from './lobbyStage.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
 import { updatePhase } from '../ui/hud.js';
@@ -42,29 +42,6 @@ const camRay = new THREE.Raycaster();
 const cameraHits = [];
 const camPivot = new THREE.Vector3();
 let camReach = 10;
-let LOBBY = null;
-const makeLobby = () => {
-  // a quiet bit of coast with nothing built right next to it
-  let a = 2.35;
-  for (let k = 0; k < 120; k++) {
-    const t = 2.35 + k * 0.05, r = coastRadius(t) * 0.8, x = Math.cos(t) * r, z = Math.sin(t) * r;
-    if (!houses.some((h) => Math.hypot(h.x - x, h.z - z) < 38) && !locations.some((p) => Math.hypot(p.x - x, p.z - z) < 70)) { a = t; break; }
-  }
-  const r = coastRadius(a) * 0.8;
-  const spot = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
-  spot.y = terrainY(spot.x, spot.z);
-  const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-  const side = new THREE.Vector3(-out.z, 0, out.x);
-  return { spot, out, side, facing: Math.atan2(out.x, out.z) };
-};
-function updateLobby(dt) {
-  LOBBY ||= makeLobby();
-  if (!playerMesh.visible) setCharacterVisible(playerMesh, true);
-  playerMesh.position.copy(LOBBY.spot);
-  playerGlider.visible = false;
-  animateCharacter(playerMesh, dt, { facing: LOBBY.facing + Math.sin(performance.now() * 0.0004) * 0.12, pitch: 0, aim: 0, weapon: 'PICKAXE', reload: -1 });
-  placeBlob(playerMesh, LOBBY.spot.x, LOBBY.spot.z, LOBBY.spot.y);
-}
  // (debug: a fixed camera for screenshots)
 function updateCamera(dt) {
   settleAim(player.recoil, dt);
@@ -78,12 +55,9 @@ function updateCamera(dt) {
   // away. Use the extra clearance in flight, then restore close-up depth.
   let near = 0.1;
   if (match.state === 'menu') {
-    // lobby: your character stands on the coast with the island behind, the camera in front of them
-    LOBBY ||= makeLobby();
-    const { spot, out, side } = LOBBY;
-    desiredCamera.set(spot.x + out.x * 8.4 - side.x * 1.3, spot.y + 2.6, spot.z + out.z * 8.4 - side.z * 1.3);
-    cameraLook.set(spot.x - side.x * 1.3, spot.y + 2.0, spot.z - side.z * 1.3);
-    fovTarget = 46;
+    // lobby: the squad stands on its own stage (graphics/lobbyStage.js), framed in the space the panels leave free
+    updateLobbyStage(dt, desiredCamera, cameraLook);
+    fovTarget = STAGE_FOV;
   } else if (match.state === 'spectate') {
     const target = spectateTarget();
     const anchor = target ? target.view : player.pos;
@@ -173,4 +147,4 @@ function updateHouseInterior(dt) {
   interiorLight.intensity = approach(interiorLight.intensity, house ? 60 : 0, 6, dt);
 }
 
-export { cameraSettings, camBlend, updateLobby, updateCamera, updateHouseInterior };
+export { cameraSettings, camBlend, updateCamera, updateHouseInterior };
