@@ -21,6 +21,7 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 
 - **Struttura.** La [PR 1](https://github.com/firr7/broyale/pull/1) ha separato il gioco in moduli ES e introdotto configurazioni condivise, indici spaziali e test. La [PR 2](https://github.com/firr7/broyale/pull/2) distingue i pacchetti di GitHub Pages per tentativo di pubblicazione.
 - **Ombra ai piedi.** In `src/character/body.js` una texture radiale condivisa sfuma dal 20% al centro allo 0% al bordo. Le ombre direzionali restano separate.
+- **Ricarica e tempesta.** In `src/combat/weapons.js` l’ultimo colpo avvia la ricarica se ci sono munizioni di riserva. In `src/match/storm.js` il conto alla rovescia sotto la minimappa usa gli ultimi 5 secondi della fase di attesa condivisa.
 - **Bus.** In Solo e Squad le porte si aprono a 5 s. `src/match/busRoute.js` adatta la partenza alla costa e aumenta la velocità del 15% tramite gli estremi della rotta condivisa. Furgone Versus invariato.
 - **Minimappa.** Quadrata con timer, giocatori rimasti ed eliminazioni personali. La mappa grande (M o tocco) mostra fase e dettagli della tempesta. Entrambe le mappe mostrano alberi e freccia bianca, senza indicare le casse. Il disegno statico condiviso si trova in `src/ui/map.js`.
 - **Highcastle.** `castleWall` e `gate` in `src/world/monuments.js` accostano mura e architrave ai pilastri. Le otto sezioni di muro restano distruttibili separatamente.
@@ -69,7 +70,7 @@ Usa Node 22.12+ della serie 22 oppure Node 24. Dalla radice esegui `npm ci` per 
 
 - Per il codice esegui `npm test` e `npm run build`. Per modifiche visive o di gameplay usa anche `npm run test:browser` con Chromium disponibile. Per le animazioni controlla la vista da dietro e di fronte, sia da fermo sia in movimento.
 - Il [workflow](.github/workflows/main.yml) esegue test e build a ogni push su `main`, anche per la documentazione, e pubblica `dist/` su GitHub Pages. Il test Chromium è separato. Distingui sempre una PR aperta, una modifica unita a `main` e una pubblicazione riuscita.
-- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Le versioni sono `skyfall-v68` e `skyfall-net-21`.
+- Mantieni i percorsi relativi per il sito sotto `/broyale/`. La cache PWA in [public/sw.js](public/sw.js) e il protocollo in [src/network/session.js](src/network/session.js) sono indipendenti. Le versioni sono `skyfall-v69` e `skyfall-net-21`.
 
 ## Lasciare il progetto alla prossima chat
 

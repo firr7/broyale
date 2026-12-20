@@ -210,7 +210,9 @@ function tryShoot(held = false) {
     playTone(killed ? 1100 : 820, 0.05, 0.1, 'triangle');
   }
   if (killed) showToast(headshot ? 'HEADSHOT ELIMINATION' : 'ELIMINATION CONFIRMED');
-  syncHud();
+  // Start only after resolving the last shot, including all shotgun pellets.
+  if (player.ammo === 0 && player.reserve > 0 && player.alive && match.state === 'ground') startReload();
+  else syncHud();
 }
 
 export { swingPickaxe, tryShoot };
