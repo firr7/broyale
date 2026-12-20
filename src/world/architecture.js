@@ -104,3 +104,20 @@ export function skyline(place, box, paint, w, d, height, floors) {
     for (let i = 0; i < 3; i++) part(i === 1 ? '#55d4eb' : '#304457', w * (0.6 - i * 0.15), 0.6, 0, 1.3 + i * 0.6, 0.5, d / 2 + 0.37);
   }
 }
+
+// Cover the cut in the masonry. The lintel sits between the jambs so
+// their front faces never overlap, even at the two upper corners.
+export function doorFrame(box, trim, width, height, thickness, z) {
+  const lip = 0.04, border = 0.32;
+  const clear = width - 2 * lip, top = height + border;
+  for (const sign of [-1, 1]) {
+    box(trim, border + lip, top, thickness + 0.24, sign * (clear + border + lip) / 2, top / 2, z);
+  }
+  box(trim, clear, border + lip, thickness + 0.24, 0, top - (border + lip) / 2, z);
+}
+
+// The first stair lane runs flush against the back wall. Bury only the
+// slab's exposed edge in that wall, leaving the other lane and rails alone.
+export function stairSlabEdge(holeStart, innerWall) {
+  return Math.abs(holeStart - innerWall) < 0.001 ? innerWall - 0.05 : holeStart;
+}
