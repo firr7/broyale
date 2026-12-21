@@ -10,6 +10,7 @@
     "test": "node --test tests/*.test.js",
     "test:browser": "npm run build && node tools/smoke.mjs",
     "test:multiplayer": "node tools/multiplayer.mjs",
+    "build:standalone": "vite build --config tools/standalone/vite.config.js",
     "test:matches": "node tools/matches.mjs"
   },
   "dependencies": {

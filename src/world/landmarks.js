@@ -1,3 +1,4 @@
+import { lookKind } from '../graphics/look/materials.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import OIL_DRUM_MODEL from '../models/oil-drum.js';
@@ -351,7 +352,7 @@ const LANDMARKS = {
   /* CRYSTAL SPRINGS — glowing crystal pond */
   springs(place) {
     const stone = doubleMat('#9a9a92');
-    const water = new THREE.MeshStandardMaterial({ color: '#3d7c8c', emissive: '#1f5a6a', emissiveIntensity: 0.6, roughness: 0.1, metalness: 0.2 });
+    const water = lookKind(new THREE.MeshStandardMaterial({ color: '#3d7c8c', emissive: '#1f5a6a', emissiveIntensity: 0.6, roughness: 0.1, metalness: 0.2 }), 'pond');
     const purple = glowMat('#c9b6ff', '#7a5cff', 1.3), cyan = glowMat('#a8f0ff', '#2fb6d8', 1.2);
     const k = propKit(place.x, place.z, 0);
     k.cyl(stone, 7.4, 7.7, 0.8, 0, 0.4, 0, { seg: 28, open: true });
@@ -377,7 +378,7 @@ const LANDMARKS = {
 LANDMARKS.city = (place) => {
   /* SKYLINE — a fountain with a statue where the two streets cross, street lamps and benches */
   const stone = stdMat('#b9b3a6', 0.9), dark = stdMat('#5c6066', 0.6, 0.3), bronze = stdMat('#b07a3e', 0.35, 0.6);
-  const water = new THREE.MeshStandardMaterial({ color: '#4f93b0', emissive: '#1f4f66', emissiveIntensity: 0.4, roughness: 0.1, metalness: 0.2 });
+  const water = lookKind(new THREE.MeshStandardMaterial({ color: '#4f93b0', emissive: '#1f4f66', emissiveIntensity: 0.4, roughness: 0.1, metalness: 0.2 }), 'pond');
   const k = propKit(place.x, place.z, -place.offset);
   k.cyl(stone, 6.4, 6.8, 1.0, 0, 0.5, 0, { seg: 24, open: true });
   k.geo(water, new THREE.CircleGeometry(6.3, 24).rotateX(-Math.PI / 2), 0, 0.7, 0, { collide: false });

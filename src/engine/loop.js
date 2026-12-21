@@ -8,7 +8,7 @@ import { clamp } from '../core/math.js';
 import { updateEffects } from '../graphics/effects.js';
 import { updateBusSound } from './busAudio.js';
 import { clouds } from '../graphics/clouds.js';
-import { bots, playerMesh } from '../match/actors.js';
+import { bots, bus, playerMesh } from '../match/actors.js';
 import { setCharacterVisible } from '../character/avatar.js';
 import { player } from '../match/player.js';
 import { match, busRoute, pitchMin, pitchMax } from '../match/session.js';
@@ -27,6 +27,7 @@ import { updateStormEffects } from '../match/stormEffects.js';
 import { updatePlayer } from '../gameplay/movement.js';
 import { updateCamera, updateHouseInterior } from '../graphics/camera.js';
 import { lobbyScene } from '../graphics/lobbyStage.js';
+import { look, drawIsland } from '../graphics/look/index.js';
 import { playerModel } from '../character/skin.js';
 import { renderMap, drawMap, updateWaypoints } from '../ui/map.js';
 import { updateSquadHud } from '../ui/squad.js';
@@ -38,6 +39,7 @@ import { matesAlive } from '../network/results.js';
 /* =====================================================================
    Main loop
    ===================================================================== */
+look.set({ on: true, level: graphicsLevel });
 function animate() {
   requestAnimationFrame(animate);
   frame(true);
@@ -119,16 +121,21 @@ function frame(render) {
     sun.shadow.needsUpdate = true;
     lastShadowAt = lastFrameAt;
   }
+  if (look.level !== graphicsLevel) look.set({ level: graphicsLevel });
   const view = render ? viewScene() : null;
   if (perfStats.on) {
     const t1 = performance.now();
-    if (render) renderer.render(view, camera);
+    if (render) draw(view);
     const t2 = performance.now();
     perfStats.frames++;
     perfStats.logic += t1 - lastFrameAt;
     perfStats.render += t2 - t1;
     perfStats.worst = Math.max(perfStats.worst, t2 - lastFrameAt);
-  } else if (render) renderer.render(view, camera);
+  } else if (render) draw(view);
+}
+function draw(view) {
+  if (view === scene) drawIsland(camera, match.state === 'bus' ? bus.position : match.state === 'spectate' ? camera.position : player.pos, lastFrameAt / 1000);
+  else renderer.render(view, camera);
 }
 
 /**
@@ -152,7 +159,7 @@ function viewScene() {
     setCharacterVisible(playerMesh, true);
     renderer.shadowMap.needsUpdate = true;
     sun.shadow.needsUpdate = true;
-    renderer.render(scene, camera);
+    drawIsland(camera, playerMesh.position, 0);
     setCharacterVisible(playerMesh, false);
     camera.position.copy(warmPos);
     camera.quaternion.copy(warmQuat);

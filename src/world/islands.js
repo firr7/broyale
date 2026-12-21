@@ -2,13 +2,18 @@ import * as THREE from 'three';
 import { scene } from '../engine/scene.js';
 import { districts } from '../config/districts.js';
 import { ISLANDS, locations, terrainY } from './terrain.js';
+import { lookKind } from '../graphics/look/materials.js';
+
+const landMeshes = new Map(); // island id → its ground
 
 /* =====================================================================
    Island mesh
    ===================================================================== */
 function makeIsland() {
   // one sea for both islands
-  const water = new THREE.Mesh(new THREE.CircleGeometry(4400, 96), new THREE.MeshStandardMaterial({ color: '#258ba1', roughness: 0.3, metalness: 0.15 }));
+  const sea = new THREE.CircleGeometry(4400, 96);
+  sea.setAttribute('aShore', new THREE.Float32BufferAttribute(new Float32Array(sea.attributes.position.count).fill(80), 1));
+  const water = new THREE.Mesh(sea, lookKind(new THREE.MeshStandardMaterial({ color: '#258ba1', roughness: 0.3, metalness: 0.15 }), 'sea'));
   water.rotation.x = -Math.PI / 2;
   water.position.set(1300, -10.5, 150);
   water.receiveShadow = true;
@@ -64,7 +69,8 @@ function buildLand(isl, rings, segments) {
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const land = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  const land = new THREE.Mesh(geometry, lookKind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'terrain'));
+  landMeshes.set(isl.id, land);
   land.receiveShadow = true;
   scene.add(land);
 
@@ -74,7 +80,7 @@ function buildLand(isl, rings, segments) {
 // Find the waterline on each radial slice, including near the flattened
 // villages. Blend a shallow lagoon back into the open sea, in one draw.
 function reefGeometry(isl, segments) {
-  const pos = [], colors = [], indices = [];
+  const pos = [], colors = [], indices = [], shore = []; // shore: metres from the waterline
   const bands = [-9, 0, 1, 2.4, 5, 14, 34, 52];
   const palette = ['#89e9cd', '#83e7d2', '#effff3', '#80e7d9', '#44ccbc', '#17acae', '#238da4', '#258ba1'].map(hex => new THREE.Color(hex));
   const color = new THREE.Color();
@@ -94,6 +100,7 @@ function reefGeometry(isl, segments) {
       color.copy(palette[j]);
       if (j === 2) color.lerp(palette[3], 0.5 + 0.5 * Math.sin(53 * a));
       colors.push(color.r, color.g, color.b);
+      shore.push(j === bands.length - 1 ? 80 : width * swell);
       if (i < segments && j + 1 < bands.length) {
         const next = v + bands.length;
         indices.push(v, next, v + 1, next, next + 1, v + 1);
@@ -103,6 +110,7 @@ function reefGeometry(isl, segments) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('aShore', new THREE.Float32BufferAttribute(shore, 1));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -110,13 +118,13 @@ function reefGeometry(isl, segments) {
 
 function makeReef(isl, segments) {
   const reef = new THREE.Mesh(reefGeometry(isl, segments),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.15 }));
+    lookKind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.15 }), 'sea'));
   reef.receiveShadow = true;
   scene.add(reef);
   // Basalt stacks beyond the playable beach. No global random draws.
   const groups = isl.id === 'main' ? 17 : 5;
   const stacks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.61, 1, 1, 6),
-    new THREE.MeshStandardMaterial({ flatShading: true }), groups * 5);
+    lookKind(new THREE.MeshStandardMaterial({ flatShading: true }), 'surface'), groups * 5);
   const node = new THREE.Object3D();
   for (let i = 0; i < groups; i++) {
     const a = (i + 0.3 * Math.cos(i * 42)) * Math.PI * 2 / groups;
@@ -137,4 +145,4 @@ function makeReef(isl, segments) {
   scene.add(stacks);
 }
 
-export { makeIsland };
+export { makeIsland, landMeshes };

@@ -8,6 +8,7 @@ import { newPiece, inPiece, instancePiece } from './pieces.js';
 import { COLL_CELL, cellKey, addCircleCollider } from '../physics/colliders.js';
 import { TAU } from '../core/math.js';
 import { sharedVertices } from '../graphics/sharedVertices.js';
+import { lookKind } from '../graphics/look/materials.js';
 
 /* =====================================================================
    Vegetation & rocks (instanced, with collision circles)
@@ -228,7 +229,7 @@ function meadow(isl, samples) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geo.computeVertexNormals();
   const grass = new THREE.InstancedMesh(geo,
-    new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), samples * 3);
+    lookKind(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), 'tuft'), samples * 3);
   grass.count = 0;
   grass.receiveShadow = true;
   for (let n = 0; n < samples; n++) {
@@ -246,4 +247,4 @@ function meadow(isl, samples) {
   scene.add(grass);
 }
 
-export { occluders, broadTrunks, pineTrunks, rocks, solidSpots, landSample, spotFree, bushGrid, scatterNature };
+export { occluders, broadTrunks, broadCrowns, pineTrunks, pineCones, rocks, solidSpots, landSample, spotFree, bushGrid, scatterNature };

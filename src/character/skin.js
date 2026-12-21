@@ -1,5 +1,6 @@
 import { loadBinary } from '../core/assets.js';
 import * as THREE from 'three';
+import { lookKind } from '../graphics/look/materials.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MODEL_SCALE, HIP_REST, MODEL_HIP_Z, DOWN } from './body.js';
@@ -83,7 +84,7 @@ function preparePlayerModel(scene, animations = []) {
     if (shin && foot) foot.fromShin = foot.restP.clone().sub(shin.restP).applyQuaternion(shin.restQ.clone().invert()), foot.shin = meta.indexOf(shin);
   }
   scene.traverse((o) => {
-    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; for (const m of [o.material].flat()) lookKind(m, 'character'); }
   });
   // Hand poses made by the model's artist: the closed fist of its "Idle_Sword" animation (right hand round a handle,
   // mirrored for the left) and the relaxed hands of "Idle". Fingers are posed from these instead of being bent by code.

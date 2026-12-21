@@ -19,12 +19,13 @@ import { makeCharacter, setCharacterVisible, resetRig, placeBlob, animateCharact
 import { activeLoop } from '../engine/actionAudio.js';
 import { audioCtx, sounds, voices, reloadSources } from '../engine/audio.js';
 import { busSound } from '../engine/busAudio.js';
-import { matchIsland } from '../match/storm.js';
+import { matchIsland, storm } from '../match/storm.js';
 import { bus, playerMesh, playerGlider, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match, markers } from '../match/session.js';
 import { cameraSettings, camBlend } from '../graphics/camera.js';
 import { stageInfo } from '../graphics/lobbyStage.js';
+import { look } from '../graphics/look/index.js';
 import { ui } from '../ui/dom.js';
 import { syncHud } from '../ui/hud.js';
 import { beginDrop } from '../match/drop.js';
@@ -58,6 +59,7 @@ function installDebugHooks() {
     resetRig(playerMesh, x, z, yaw + Math.PI);
   };
   window.__game = {
+    gfx: look, // graphics: gfx.set({ on: false }) goes back to the old shaders
     time: () => match.time,
     state: () => match.state,
     land(x = locations[0].x + 30, z = locations[0].z + 30) {
@@ -79,6 +81,12 @@ function installDebugHooks() {
       if (yawDelta != null) player.yaw += yawDelta;
       if (pitch != null) player.pitch = pitch;
       if (side) player.yaw += Math.PI / 2;
+    },
+    // the storm's wall `d` metres in front of you (a small circle, kept still)
+    stormAt(d, radius = 130) {
+      storm.stage = 'wait'; storm.stageTime = -600;
+      storm.radius = radius;
+      storm.center.set(player.pos.x + Math.sin(player.yaw) * (radius - d), player.pos.z + Math.cos(player.yaw) * (radius - d));
     },
     pitch: () => +player.pitch.toFixed(3),
     aim(on) { input.aimHeld = on; },

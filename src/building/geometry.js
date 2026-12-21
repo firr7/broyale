@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildGeo, editedShapes } from './shapes.js';
 import { scene } from '../engine/scene.js';
+import { lookKind } from '../graphics/look/materials.js';
 import { clamp, lerp } from '../core/math.js';
 
 /** Planks for the build pieces (drawn once on a canvas). */
@@ -27,8 +28,8 @@ function plankTexture() {
   tex.anisotropy = 4;
   return tex;
 }
-const buildPanelMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: plankTexture(), roughness: 0.82 });
-const buildFrameMat = new THREE.MeshStandardMaterial({ color: '#7d5230', roughness: 0.8 });
+const buildPanelMat = lookKind(new THREE.MeshStandardMaterial({ color: '#ffffff', map: plankTexture(), roughness: 0.82 }), 'surface');
+const buildFrameMat = lookKind(new THREE.MeshStandardMaterial({ color: '#7d5230', roughness: 0.8 }), 'surface');
 /* ---------- instanced drawing: one pair of instanced meshes per kind and edit (they grow as needed) ---------- */
 const buildSets = new Map(); // `${type}:${mask}` → { panel, frame, list, cap }
 const _buildTint = new THREE.Color();
