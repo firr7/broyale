@@ -1,4 +1,3 @@
-import { groundAt } from '../world/ground.js';
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
 import { clamp } from '../core/math.js';
@@ -142,7 +141,7 @@ function applySnapshot(msg) {
     const inactive = status === 'dead' || status === 'bus';
     if (status !== bot.status) {
       if (status === 'dead') {
-        if (!collapse(bot.mesh, null, groundAt)) setCharacterVisible(bot.mesh, false);
+        if (!collapse(bot.mesh, null)) setCharacterVisible(bot.mesh, false);
         bot.glider.visible = false;
         // Loot is an independent host event, never inferred from the held model.
       }
@@ -194,14 +193,13 @@ function updateRemoteAvatars(dt) {
   for (const rec of net.remote.values()) {
     const { mesh, glider } = rec.avatar;
     const visible = rec.seen && rec.alive && (rec.s === STATE_CODES.gliding || rec.s === STATE_CODES.ground);
-    if (mesh.visible !== visible && !(rec.seen && !rec.alive && (isFalling(mesh) || collapse(mesh, null, groundAt)))) setCharacterVisible(mesh, visible);
+    if (mesh.visible !== visible && !(rec.seen && !rec.alive && (isFalling(mesh) || collapse(mesh, null)))) setCharacterVisible(mesh, visible);
     glider.visible = visible && rec.s === STATE_CODES.gliding && !(rec.flags & 128);
     if (!visible) continue;
     advance(rec, dt, rec.s === STATE_CODES.ground ? resolveCollisions : null);
     mesh.position.copy(rec.view);
     setCharacterShadow(mesh, mesh.position.distanceToSquared(camera.position) < 70 * 70);
     animateCharacter(mesh, dt, {
-      ground: mesh.position.distanceToSquared(camera.position) < 45 * 45 ? groundAt : null,
       facing: rec.yaw + Math.PI, pitch: rec.s === STATE_CODES.gliding ? clamp(rec.pitch, -0.5, 0.5) : rec.pitch,
       aim: !!(rec.flags & 1), sprint: !!(rec.flags & 2), crouch: !!(rec.flags & 4), airborne: !!(rec.flags & 8),
       gliding: rec.s === STATE_CODES.gliding, skydive: rec.s === STATE_CODES.gliding && !!(rec.flags & 128), firing: mesh.userData.anim.recoil > 0.3, weapon: rec.weapon,
@@ -247,7 +245,6 @@ function updateBotPuppets(dt) {
       const adt = Math.min(bot.animDt, 0.12);
       bot.animDt = 0;
       animateCharacter(mesh, adt, {
-        ground: d2 < 45 * 45 ? groundAt : null,
         facing: bot.facing, pitch: 0, aim: !!(bot.netFlags & 1), sprint: !!(bot.netFlags & 2), gliding: bot.status === 'gliding', skydive: bot.status === 'gliding' && !!(bot.netFlags & 64),
         airborne: !!(bot.netFlags & 4), firing: mesh.userData.anim.recoil > 0.3, weapon: bot.held || bot.weapon,
         reload: bot.netFlags & 16 ? (match.time * 0.7) % 1 : -1, use: bot.netFlags & 8 ? (match.time * 0.4) % 1 : -1,

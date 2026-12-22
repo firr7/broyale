@@ -6,6 +6,7 @@ import { buildsNear, buildOcc, buildRayHit } from '../building/structures.js';
 import { cameraCandidates, STOREY } from '../world/buildings.js';
 import { houseAt } from '../world/floors.js';
 import { clamp, lerp, approach } from '../core/math.js';
+import { isFalling } from '../character/avatar.js';
 import { bus, playerMesh } from '../match/actors.js';
 import { updateLobbyStage, STAGE_FOV } from './lobbyStage.js';
 import { player } from '../match/player.js';
@@ -120,7 +121,7 @@ function updateCamera(dt) {
     desiredCamera.copy(camPivot).addScaledVector(tmpB, Math.min(camReach, want));
     if (gliding && player.pos.y > 75 && camReach >= 6 && blocked === Infinity) near = 2.5;
     const tooClose = camReach < 1.6 && !gliding;
-    playerMesh.visible = !tooClose;
+    playerMesh.visible = !tooClose && (player.alive || isFalling(playerMesh)); // (eliminated: gone once the light has faded)
     fovTarget = gliding ? settings.fov + 6 : lerp(settings.fov, settings.fov - 10, aim);
   }
   const fov = approach(camera.fov, fovTarget, 10, dt);

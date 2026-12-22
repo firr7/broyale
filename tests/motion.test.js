@@ -13,10 +13,9 @@ function walker() {
   resetMotion(char.userData.anim);
   return char;
 }
-const flat = () => 0;
 const step = (char, vx, vz, o = {}, dt = 1 / 60) => {
   char.position.x += vx * dt; char.position.z += vz * dt;
-  moveBody(char, dt, { facing: 0, pitch: 0, ground: flat, ...o }, 0);
+  moveBody(char, dt, { facing: 0, pitch: 0, ...o }, 0);
 };
 
 test('a planted foot stays where it is, in every direction and at every speed', () => {

@@ -2,7 +2,6 @@ import { sendHost } from '../network/transport.js';
 import { indicateHit, shieldBreak } from '../ui/damage.js';
 import { setCharacterVisible, collapse, flinch } from '../character/avatar.js';
 import { playerMesh } from '../match/actors.js';
-import { groundAt } from '../world/ground.js';
 import { playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
@@ -44,7 +43,7 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
   syncHud();
   if (player.health <= 0) {
     player.alive = false;
-    collapse(playerMesh, attacker && away(player.pos, attacker), groundAt);
+    collapse(playerMesh, attacker && away(player.pos, attacker));
     player.deathCause = source;
     player.killer = source === 'bot' && byName && !byName.startsWith('PLAYER ') ? byName : '';
     if (by) {
@@ -66,7 +65,7 @@ function killBot(bot, byPlayer = false, from = null) {
   bot.status = 'dead';
   dropBotLoot(bot);
   if (bot.mate && match.state !== 'menu') showToast(`${bot.name} WAS ELIMINATED`);
-  if (!collapse(bot.mesh, from && away(bot.pos, from), groundAt)) setCharacterVisible(bot.mesh, false);
+  if (!collapse(bot.mesh, from && away(bot.pos, from))) setCharacterVisible(bot.mesh, false);
   bot.glider.visible = false;
   if (byPlayer) player.eliminations++;
   syncHud();

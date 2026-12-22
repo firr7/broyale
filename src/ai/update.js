@@ -347,7 +347,7 @@ function updateBots(dt) {
       const adt = Math.min(bot.animDt, 0.12);
       bot.animDt = 0;
       animateCharacter(mesh, adt, {
-        ground: d2 < 45 * 45 ? groundAt : null, facing: bot.facing, pitch: 0, aim: engaged ? 1 : 0, sprint: bot.sprinting, gliding: bot.status === 'gliding', skydive: bot.status === 'gliding' && !!bot.skydive, airborne: bot.airborne,
+        facing: bot.facing, pitch: 0, aim: engaged ? 1 : 0, sprint: bot.sprinting, gliding: bot.status === 'gliding', skydive: bot.status === 'gliding' && !!bot.skydive, airborne: bot.airborne,
         firing: mesh.userData.anim.recoil > 0.3, weapon: bot.held,
         reload: bot.reloadUntil ? clamp(1 - (bot.reloadUntil - match.time) / bot.stats.reload, 0, 1) : -1,
         use: bot.using ? (match.time - bot.using.start) / (bot.using.end - bot.using.start) : -1,

@@ -1,3 +1,4 @@
+import { toLight, solid, dissolve, updateBits } from './dissolve.js';
 import { PICK_MODEL_SCALE } from '../config/pickaxe.js';
 import { posePickaxe } from './pickaxe.js';
 import * as THREE from 'three';
@@ -122,6 +123,7 @@ function setCharacterVisible(char, visible) {
 }
 
 function resetRig(char, x, z, facing) {
+  if (falling.has(char)) stopFalling(char);
   const a = char.userData.anim;
   Object.assign(a, { yaw: facing, px: x, pz: z, swingPrev: -1, swingSide: 0, speed: 0, phase: 0, aim: 0, sprint: 0, air: 0, glide: 0, move: 0, recoil: 0, flash: 0, turning: false });
   char.rotation.y = facing;
@@ -349,13 +351,15 @@ function animateCharacter(char, dt, o) {
   } else if (melee) {
     pick = posePickaxe(rig, a, o.swing ?? -1, sprint, bob, sway, swap);
   } else if (fresh) {
-    // two hands on the gun: it swings across the chest with the shoulders, kicks back and up, and is lowered to reload
-    const kick = a.recoil, m = a.m, beat = Math.cos(a.phase * 2) * run * a.move;
-    const carryX = Math.sin(a.phase) * lerp(0.02, 0.06, sprint) * a.move * (1 - a.aim * 0.75);
-    a.jolt = kick > (a.kicked || 0) + 0.2 ? (Math.random() - 0.5) * 0.12 : (a.jolt || 0) * Math.exp(-12 * dt);
-    a.kicked = kick;
-    rig.mount.position.set(px + carryX + m.lagX.x * 0.35, py - 0.02 + beat * lerp(0.022, 0.035, sprint) * (1 - a.aim * 0.7) - rlk * 0.26 - smooth01(swap) * 0.5 + Math.max(0, -m.hip.x) * -0.1, pz - kick * 0.3);
-    rig.mount.rotation.set(sprint * 0.72 + rlk * 0.42 - kick * 0.2 + smooth01(swap) * 1.0, sprint * 0.3 + carryX * 1.6 + rlk * 0.22, rlk * 0.55 + sprint * 0.18 + a.jolt + carryX * 0.9);
+    // two hands on the gun: carried low across the chest, up at once to aim or fire; it swings with the shoulders,
+    // kicks back short and hard, and dips to reload
+    const kick = a.recoil, m = a.m, beat = Math.cos(a.phase * 2) * a.move, long = !!(weaponGrips[WEAPONS[o.weapon]?.model] || {}).l;
+    a.ready = engaged || kick > 0.02 || reload >= 0 || o.airborne ? 0.45 : Math.max(0, (a.ready || 0) - dt);
+    a.carry = approach(a.carry || 0, a.ready > 0 || !long ? 0 : 1, a.ready > 0 ? 30 : 11, dt);
+    const carry = a.carry * (1 - a.aim) * (1 - sprint) * (1 - a.crouch * 0.5);
+    const swing = Math.sin(a.phase) * lerp(0.045, 0.085, Math.max(run, sprint)) * a.move * (1 - a.aim * 0.8), rest = Math.sin(a.t * 3.1 - 1.1) * 0.02 * (1 - a.move) * (1 - a.aim * 0.6);
+    rig.mount.position.set(px + swing + carry * 0.05, py - 0.02 + rest + beat * lerp(0.02, 0.055, run) * (1 - a.aim * 0.75) + carry * 0.04 - rlk * 0.2 - smooth01(swap) * 0.5 + m.hip.x * 0.12, pz - kick * 0.24 - carry * 0.06);
+    rig.mount.rotation.set(sprint * 0.62 + carry * 0.3 + rlk * 0.3 - kick * 0.13 + smooth01(swap) * 1.0, sprint * 0.34 + carry * 0.62 + swing * 2.1 + rlk * 0.3, rlk * 0.6 + sprint * 0.18 + swing * 1.3);
   } else {
     rig.mount.position.set(px + sway, py + bob - rlk * 0.28 - swap * 0.45, pz - a.recoil * 0.18);
     rig.mount.rotation.set(sprint * 0.75 + rlk * 0.55 - a.recoil * 0.08 + swap * 0.9, 0, rlk * 0.35);
@@ -406,9 +410,10 @@ function animateCharacter(char, dt, o) {
     gripTargetL.lerp(_diveHand.set(0.78, SHOULDER.y + 0.08 - flutter, -0.16), a.dive);
   }
   if (down) {
-    const limp = smooth01(a.dead / 0.35), fling = smooth01((a.dead - 0.1) / 0.5);
-    gripTargetR.lerp(_diveHand.set(lerp(-0.5, -0.98, fling), lerp(0.45, SHOULDER.y + 0.22, fling), lerp(0.3, -0.12, fling)), limp);
-    gripTargetL.lerp(_diveHand.set(lerp(0.5, 0.92, fling), lerp(0.4, SHOULDER.y - 0.3, fling), lerp(0.3, -0.12, fling)), limp);
+    // the arms fly open and stay there
+    const open = Math.min(1, 1 - Math.exp(-a.dead * 16)), d = a.deadDir;
+    gripTargetR.lerp(_diveHand.set(-0.74, SHOULDER.y - 0.02, 0.34 - d.z * 0.3), open);
+    gripTargetL.lerp(_diveHand.set(0.74, SHOULDER.y - 0.16, 0.34 - d.z * 0.3), open);
   }
   // how each hand holds what it holds (used to orient the model's hands)
   if (down) { rig.handR = 'relaxed'; rig.handL = 'relaxed'; }
@@ -423,44 +428,29 @@ function animateCharacter(char, dt, o) {
   if (char.userData.skin) driveSkin(char, dt);
 }
 
-/* ---------- knocked out characters: nobody updates them any more, so they finish falling here, then fade into the ground ---------- */
+/* ---------- eliminated characters: struck, then they turn into light and are gone (nobody else updates them) ---------- */
 const falling = new Set();
-const FALL_LASTS = 2.1, SINK_LASTS = 0.7;
-/** Fall down instead of disappearing. `push`: where the blow sends them (world x, z). False if there is nothing to show. */
-function collapse(char, push, ground) {
+/** Leave with a flash instead of just disappearing. `push`: where the blow sends them (world x, z). False if there is nothing to show. */
+function collapse(char, push) {
   if (!knockOut(char, push)) return false;
-  char.userData.fallGround = ground;
-  char.userData.fallY = char.position.y;
-  char.userData.fallV = 0;
+  toLight(char);
+  char.userData.blob.visible = false;
   falling.add(char);
   return true;
 }
 function stopFalling(char) {
   char.userData.anim.dead = null;
+  solid(char);
   falling.delete(char);
 }
 const isFalling = (char) => falling.has(char);
 function updateFalling(dt) {
   for (const char of falling) {
-    const a = char.userData.anim, u = char.userData;
-    // hit in mid-air, or the floor went: keep dropping
-    const floor = u.fallGround ? u.fallGround(char.position.x, char.position.z, u.fallY + 0.3) : u.fallY;
-    if (a.dead < FALL_LASTS && u.fallY > floor + 0.02) {
-      u.fallV += 24 * dt;
-      u.fallY = Math.max(floor, u.fallY - u.fallV * dt);
-      const drop = char.position.y - u.fallY;
-      char.position.y = u.fallY;
-      a.m.py -= drop;
-      for (const f of a.m.feet) f.y -= drop;
-    } else u.fallV = 0;
-    if (a.dead < FALL_LASTS) animateCharacter(char, dt, { facing: a.yaw, pitch: 0, aim: 0, weapon: null, reload: -1, ground: char.userData.fallGround });
-    else {
-      a.dead += dt;
-      char.position.y = char.userData.fallY - ((a.dead - FALL_LASTS) / SINK_LASTS) ** 2 * 0.6;
-      char.userData.blob.visible = false;
-      if (a.dead > FALL_LASTS + SINK_LASTS) { char.position.y = char.userData.fallY; setCharacterVisible(char, false); }
-    }
+    const a = char.userData.anim;
+    animateCharacter(char, dt, { facing: a.yaw, pitch: 0, aim: 0, weapon: null, reload: -1 });
+    if (dissolve(char, a.dead ?? 9, dt)) setCharacterVisible(char, false);
   }
+  updateBits(dt);
 }
 
 function muzzleWorld(char, weapon, out) {

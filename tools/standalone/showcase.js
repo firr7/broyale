@@ -125,7 +125,7 @@ function updateShowcase(real) {
   label.style.display = '';
   pair.forEach((c, i) => {
     const s = c.userData.show, old = c.userData.oldMotion, gone = a.die && t > a.die;
-    if (gone && !s.dead) { s.dead = true; if (old || !collapse(c, { x: forth.x, z: forth.z }, groundAt)) setCharacterVisible(c, false); }
+    if (gone && !s.dead) { s.dead = true; if (old || !collapse(c, { x: forth.x, z: forth.z })) setCharacterVisible(c, false); }
     if (!s.dead) {
       if (a.speed) {
         s.x += s.dir * a.speed * dt;
@@ -137,7 +137,7 @@ function updateShowcase(real) {
       c.position.set(x, y + s.y, z);
       if (a.fire && t > 0.5 && t < 2.4 && t - s.shot > a.fire) { s.shot = t; fireFx(c, 1); }
       if (a.hits && t > (a.hits[s.hit] ?? 99)) { s.hit++; flinch(c, s.hit % 2 ? forth : right, 1); }
-      animateCharacter(c, dt, { facing: facing(a, s), pitch: 0, aim: 0, weapon: a.weapon && WEAPONS[a.weapon] ? a.weapon : 'RANGER AR', reload: -1, airborne: !!s.up, ground: groundAt, ...(a.o ? a.o(t) : {}) });
+      animateCharacter(c, dt, { facing: facing(a, s), pitch: 0, aim: 0, weapon: a.weapon && WEAPONS[a.weapon] ? a.weapon : 'RANGER AR', reload: -1, airborne: !!s.up, ...(a.o ? a.o(t) : {}) });
       placeBlob(c, x, z, y + s.y);
     }
     _p.set(c.position.x, c.position.y + 3.9, c.position.z).project(camera);
