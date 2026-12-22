@@ -47,7 +47,10 @@ function preparePlayerModel(scene, animations = []) {
   const bind = bones.map((bone, i) => new THREE.Matrix4().copy(skinned.bindMatrix).multiply(skinned.skeleton.boneInverses[i].clone().invert()));
   const index = new Map(bones.map((b, i) => [b, i]));
   const depth = (b) => { let d = 0; while (b.parent && index.has(b.parent)) { d++; b = b.parent; } return d; };
-  const order = bones.map((b, i) => i).sort((a, b) => depth(bones[a]) - depth(bones[b]));
+  // parents first; the feet last of all: they hang from the root in this model but sit at the end of the shins, so they
+  // need this frame's shins (before, they followed a frame behind and slipped)
+  const late = (b) => depth(b) + (/^Foot/.test(b.name) ? 100 : 0);
+  const order = bones.map((b, i) => i).sort((a, b) => late(bones[a]) - late(bones[b]));
   const meta = bones.map((bone, i) => {
     const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
     bind[i].decompose(p, q, sc);
@@ -291,7 +294,7 @@ function placeSkinHands(char, targetR, targetL) {
     // Locate the model's shoulder frame relative to the weapon's spine pivot.
     spineOffset.copy(playerModel.abdomen).sub(rig.spine.position).applyQuaternion(rig.hips.quaternion)
       .add(playerModel.hip).add(char.userData.skin.model.position);
-    spineOffset.x -= rig.hips.position.x;
+    if (!rig.follow) spineOffset.x -= rig.hips.position.x;
     spineOffset.y -= HIP_REST;
     spineOffset.applyQuaternion(skSpineInv);
   }
@@ -356,11 +359,13 @@ function driveSkin(char, dt = 1 / 60) {
       q.copy(skQ.hips).multiply(m.restQ);
       p.copy(m.restP);
       p.y += lift;
+      if (rig.follow) { p.x += rig.hips.position.x / MODEL_SCALE; p.z += rig.hips.position.z / MODEL_SCALE; }
     } else if (m.role && m.role.startsWith('foot')) {
       // the ankle sits at the end of the shin; the foot stays level
       const shin = m.shin;
       p.copy(m.fromShin).applyQuaternion(quat[shin]).add(pos[shin]);
-      q.copy(skQ.hips).multiply(skTwist.setFromAxisAngle(AXIS_X, rig.legs[m.side].foot || 0)).multiply(m.restQ);
+      if (rig.legs[m.side].footQ) q.copy(rig.legs[m.side].footQ).multiply(m.restQ);
+      else q.copy(skQ.hips).multiply(skTwist.setFromAxisAngle(AXIS_X, rig.legs[m.side].foot || 0)).multiply(m.restQ);
     } else if (m.finger && m.fist) {
       // fingers: the artist's fist round a grip, or the artist's relaxed hand when free
       const mode = m.side ? rig.handL : rig.handR;

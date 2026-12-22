@@ -9,7 +9,7 @@ import { updateEffects } from '../graphics/effects.js';
 import { updateBusSound } from './busAudio.js';
 import { clouds } from '../graphics/clouds.js';
 import { bots, bus, playerMesh } from '../match/actors.js';
-import { setCharacterVisible } from '../character/avatar.js';
+import { setCharacterVisible, updateFalling } from '../character/avatar.js';
 import { player } from '../match/player.js';
 import { match, busRoute, pitchMin, pitchMax } from '../match/session.js';
 import { ui, fullMapCtx, FULL_MAP, setText } from '../ui/dom.js';
@@ -107,6 +107,7 @@ function frame(render) {
       nextMapAt = lastFrameAt + 1000 / 30;
     }
   }
+  updateFalling(dt);
   updateNetwork(dt);
   updateActionAudio(match.state, player, storm);
   updateEffects(dt);

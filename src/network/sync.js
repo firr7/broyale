@@ -1,10 +1,11 @@
+import { groundAt } from '../world/ground.js';
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
 import { clamp } from '../core/math.js';
 import { WEAPONS, WEAPON_NAMES } from '../config/items.js';
 import { GLIDER_Y, DEFAULT_SKINS } from '../character/body.js';
 import { setCharacterShadow } from '../character/skin.js';
-import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld } from '../character/avatar.js';
+import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld, collapse, isFalling, flinch } from '../character/avatar.js';
 import { makeGlider } from '../graphics/glider.js';
 import { spawnTracer } from '../graphics/effects.js';
 import { playGunshot } from '../engine/audio.js';
@@ -141,7 +142,7 @@ function applySnapshot(msg) {
     const inactive = status === 'dead' || status === 'bus';
     if (status !== bot.status) {
       if (status === 'dead') {
-        setCharacterVisible(bot.mesh, false);
+        if (!collapse(bot.mesh, null, groundAt)) setCharacterVisible(bot.mesh, false);
         bot.glider.visible = false;
         // Loot is an independent host event, never inferred from the held model.
       }
@@ -156,6 +157,7 @@ function applySnapshot(msg) {
     bot.netTarget.set(e[1], e[2], e[3]);
     bot.facing = e[4];
     bot.netFlags = e[5];
+    if (bot.status === 'alive' && e[6] + e[7] < bot.health + bot.shield - 0.9) flinch(bot.mesh, { x: -Math.sin(bot.facing), z: -Math.cos(bot.facing) }, 0.7);
     bot.health = e[6];
     bot.shield = e[7];
     const held = WEAPON_NAMES[e[8]];
@@ -192,13 +194,14 @@ function updateRemoteAvatars(dt) {
   for (const rec of net.remote.values()) {
     const { mesh, glider } = rec.avatar;
     const visible = rec.seen && rec.alive && (rec.s === STATE_CODES.gliding || rec.s === STATE_CODES.ground);
-    if (mesh.visible !== visible) setCharacterVisible(mesh, visible);
+    if (mesh.visible !== visible && !(rec.seen && !rec.alive && (isFalling(mesh) || collapse(mesh, null, groundAt)))) setCharacterVisible(mesh, visible);
     glider.visible = visible && rec.s === STATE_CODES.gliding && !(rec.flags & 128);
     if (!visible) continue;
     advance(rec, dt, rec.s === STATE_CODES.ground ? resolveCollisions : null);
     mesh.position.copy(rec.view);
     setCharacterShadow(mesh, mesh.position.distanceToSquared(camera.position) < 70 * 70);
     animateCharacter(mesh, dt, {
+      ground: mesh.position.distanceToSquared(camera.position) < 45 * 45 ? groundAt : null,
       facing: rec.yaw + Math.PI, pitch: rec.s === STATE_CODES.gliding ? clamp(rec.pitch, -0.5, 0.5) : rec.pitch,
       aim: !!(rec.flags & 1), sprint: !!(rec.flags & 2), crouch: !!(rec.flags & 4), airborne: !!(rec.flags & 8),
       gliding: rec.s === STATE_CODES.gliding, skydive: rec.s === STATE_CODES.gliding && !!(rec.flags & 128), firing: mesh.userData.anim.recoil > 0.3, weapon: rec.weapon,
@@ -218,7 +221,7 @@ function updateBotPuppets(dt) {
   remoteBotFrame++;
   for (const bot of bots) {
     if (bot.status === 'dead' || bot.status === 'bus' || !bot.netTarget) {
-      if (bot.mesh.visible && bot.status !== 'alive' && bot.status !== 'gliding') setCharacterVisible(bot.mesh, false);
+      if (bot.mesh.visible && !isFalling(bot.mesh) && bot.status !== 'alive' && bot.status !== 'gliding') setCharacterVisible(bot.mesh, false);
       continue;
     }
     const ground = bot.status === 'alive';
@@ -244,6 +247,7 @@ function updateBotPuppets(dt) {
       const adt = Math.min(bot.animDt, 0.12);
       bot.animDt = 0;
       animateCharacter(mesh, adt, {
+        ground: d2 < 45 * 45 ? groundAt : null,
         facing: bot.facing, pitch: 0, aim: !!(bot.netFlags & 1), sprint: !!(bot.netFlags & 2), gliding: bot.status === 'gliding', skydive: bot.status === 'gliding' && !!(bot.netFlags & 64),
         airborne: !!(bot.netFlags & 4), firing: mesh.userData.anim.recoil > 0.3, weapon: bot.held || bot.weapon,
         reload: bot.netFlags & 16 ? (match.time * 0.7) % 1 : -1, use: bot.netFlags & 8 ? (match.time * 0.4) % 1 : -1,

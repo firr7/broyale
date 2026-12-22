@@ -8,6 +8,7 @@ import { WEAPONS } from '../config/items.js';
 import { weaponGrips, getWeaponModel } from '../graphics/weapons.js';
 import { LEG_UP, LEG_LOW, FOOT, HIP_REST, ARM_UP, ARM_LOW, HIP_SIDE, SPINE_UP, HEAD_UP, SHOULDER, AIM_PIVOT_Y, HAND_REACH, WEAPON_HELD_SCALE, DOWN, cg, hitMaterial, blobGeometry, blobMaterial, characterMaterial, bakeCharacter } from './body.js';
 import { allCharacters, playerModel, playerModelFailed, dressCharacter, showBakedFigure, placeSkinHands, driveSkin } from './skin.js';
+import { motion, moveBody, resetMotion, flinch, knockOut } from './motion.js';
 import { skipWhenHidden } from '../graphics/visibility.js';
 
 function makeCharacter(outfit, weaponNames = ['SIDEARM'], variant = 0) {
@@ -116,6 +117,7 @@ function makeCharacter(outfit, weaponNames = ['SIDEARM'], variant = 0) {
 
 function setCharacterVisible(char, visible) {
   char.visible = visible;
+  if (char.userData.anim.dead != null) stopFalling(char);
   char.userData.blob.visible = visible;
 }
 
@@ -123,6 +125,7 @@ function resetRig(char, x, z, facing) {
   const a = char.userData.anim;
   Object.assign(a, { yaw: facing, px: x, pz: z, swingPrev: -1, swingSide: 0, speed: 0, phase: 0, aim: 0, sprint: 0, air: 0, glide: 0, move: 0, recoil: 0, flash: 0, turning: false });
   char.rotation.y = facing;
+  resetMotion(a);
 }
 
 function placeBlob(char, x, z, feetY) {
@@ -214,9 +217,22 @@ function animateCharacter(char, dt, o) {
   a.air = approach(a.air, o.airborne ? 1 : 0, 10, dt);
   a.glide = approach(a.glide, gliding && !skydive ? 1 : 0, 6, dt);
   a.dive = approach(a.dive || 0, skydive ? 1 : 0, 5, dt);
-  a.move = approach(a.move, moving || a.turning ? (moving ? 1 : 0.4) : 0, 10, dt);
   a.recoil *= Math.exp(-16 * dt);
   a.crouch = approach(a.crouch || 0, o.crouch ? 1 : 0, 12, dt);
+  const fresh = motion.on && !char.userData.oldMotion;
+  rig.follow = fresh; // (the model's hips also move sideways and forward)
+  let run, spineYaw, sprint;
+  if (fresh !== a.fresh) {
+    // (switched while playing: start clean)
+    a.fresh = fresh; resetMotion(a); rig.hips.position.z = 0;
+    for (const leg of rig.legs) { leg.thigh.rotation.set(0, 0, 0); leg.shin.rotation.set(0, 0, 0); }
+  }
+  if (fresh) {
+    ({ spineYaw, sprint } = moveBody(char, dt, o, rel));
+    run = a.run;
+  } else {
+  rig.legs[0].footQ = rig.legs[1].footQ = null;
+  a.move = approach(a.move, moving || a.turning ? (moving ? 1 : 0.4) : 0, 10, dt);
   // landing: a quick dip in the knees (deeper after a longer fall)
   if (a.wasAir && !o.airborne && !gliding) a.land = Math.min(1, 0.35 + (a.airTime || 0) * 0.55);
   a.airTime = o.airborne && !gliding ? (a.airTime || 0) + dt : 0;
@@ -233,7 +249,7 @@ function animateCharacter(char, dt, o) {
   const sp = a.speed;
   const cadence = 1.55 + 0.13 * sp - 0.0025 * sp * sp;
   a.phase += dt * Math.PI * cadence * (back ? -1 : 1) * (moving ? 1 : a.turning ? 0.6 : 0);
-  const run = smooth01((sp - 4.5) / 5) * (1 - a.crouch); // 0 walking … 1 running
+  run = smooth01((sp - 4.5) / 5) * (1 - a.crouch); // 0 walking … 1 running
 
   // --- legs: thigh swing, knee bend through the swing (heels kick up when running), a little give in the stance,
   //     feet rolling heel → toe; hips at the height the standing leg gives them, plus a bounce when running ---
@@ -283,8 +299,8 @@ function animateCharacter(char, dt, o) {
 
   // --- spine / head (the spine undoes the pelvis' turn so the chest faces the aim; free arms let the shoulders
   //     swing against the hips a little) ---
-  const sprint = a.sprint * (1 - a.aim);
-  const spineYaw = clamp(rel * 0.45, -0.65, 0.65);
+  sprint = a.sprint * (1 - a.aim);
+  spineYaw = clamp(rel * 0.45, -0.65, 0.65);
   const headYaw = clamp(rel - spineYaw, -1.1, 1.1);
   const lookPitch = clamp(o.pitch, -0.8, 0.8);
   const breathe = Math.sin(a.t * 1.9) * 0.012 * (1 - a.move * 0.5);
@@ -292,9 +308,11 @@ function animateCharacter(char, dt, o) {
   const shoulders = -pelvisTwist * 0.7 * (1 - a.aim);
   rig.spine.rotation.set(spineLean - run * 0.05 * a.move, spineYaw - a.legYaw - pelvisTwist + shoulders, clamp(-vs * 0.008 * a.move, -0.1, 0.1) - pelvisRoll * 0.8);
   rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5 + Math.sin(a.phase * 2) * 0.02 * run * a.move - a.dive * 0.95, headYaw - shoulders * 0.8, 0);
+  }
 
   // --- weapon pose ---
-  const armed = !!o.weapon && a.glide < 0.55 && a.dive < 0.5;
+  const down = fresh && a.dead != null; // knocked out: nothing in the hands
+  const armed = !!o.weapon && a.glide < 0.55 && a.dive < 0.5 && !down;
   for (const name in rig.weapons) {
     const show = armed && name === o.weapon;
     rig.weapons[name].visible = show;
@@ -330,6 +348,14 @@ function animateCharacter(char, dt, o) {
     }
   } else if (melee) {
     pick = posePickaxe(rig, a, o.swing ?? -1, sprint, bob, sway, swap);
+  } else if (fresh) {
+    // two hands on the gun: it swings across the chest with the shoulders, kicks back and up, and is lowered to reload
+    const kick = a.recoil, m = a.m, beat = Math.cos(a.phase * 2) * run * a.move;
+    const carryX = Math.sin(a.phase) * lerp(0.02, 0.06, sprint) * a.move * (1 - a.aim * 0.75);
+    a.jolt = kick > (a.kicked || 0) + 0.2 ? (Math.random() - 0.5) * 0.12 : (a.jolt || 0) * Math.exp(-12 * dt);
+    a.kicked = kick;
+    rig.mount.position.set(px + carryX + m.lagX.x * 0.35, py - 0.02 + beat * lerp(0.022, 0.035, sprint) * (1 - a.aim * 0.7) - rlk * 0.26 - smooth01(swap) * 0.5 + Math.max(0, -m.hip.x) * -0.1, pz - kick * 0.3);
+    rig.mount.rotation.set(sprint * 0.72 + rlk * 0.42 - kick * 0.2 + smooth01(swap) * 1.0, sprint * 0.3 + carryX * 1.6 + rlk * 0.22, rlk * 0.55 + sprint * 0.18 + a.jolt + carryX * 0.9);
   } else {
     rig.mount.position.set(px + sway, py + bob - rlk * 0.28 - swap * 0.45, pz - a.recoil * 0.18);
     rig.mount.rotation.set(sprint * 0.75 + rlk * 0.55 - a.recoil * 0.08 + swap * 0.9, 0, rlk * 0.35);
@@ -341,6 +367,7 @@ function animateCharacter(char, dt, o) {
     melee ? -clamp(o.pitch, -0.6, 0.6) * 0.3 : -o.pitch * (1 - sprint * 0.6),
     melee ? clamp(aimYaw * 0.35, -0.14, 0.14) : aimYaw, 0,
   );
+  if (fresh && !melee) { rig.aimPivot.rotation.x += a.m.lagY.x; rig.aimPivot.rotation.y += a.m.lagX.x; }
   rig.aimPivot.updateMatrix();
   rig.mount.updateMatrix();
 
@@ -361,7 +388,12 @@ function animateCharacter(char, dt, o) {
         0.05 + fw * fwdAmp + bk * backAmp);
     }
   }
-  if (rlk > 0) gripTargetL.lerp(magPouch, rlk * 0.85);
+  if (rlk > 0 && fresh) {
+    // magazine out, down to the pouch, a new one up and in, then a tap
+    const t = reload, go = t < 0.42 ? smooth01((t - 0.12) / 0.3) : 1 - smooth01((t - 0.5) / 0.26);
+    gripTargetL.lerp(magPouch, go);
+    if (t > 0.76) gripTargetL.y -= Math.sin(clamp((t - 0.76) / 0.16, 0, 1) * Math.PI) * 0.13;
+  } else if (rlk > 0) gripTargetL.lerp(magPouch, rlk * 0.85);
   if (use >= 0 && !drinking) { gripTargetL.x += Math.sin(a.t * 11) * 0.06; gripTargetL.y += Math.cos(a.t * 11) * 0.04; }
   if (a.glide > 0.01) {
     gripTargetR.lerp(glideHandR, a.glide);
@@ -373,16 +405,62 @@ function animateCharacter(char, dt, o) {
     gripTargetR.lerp(_diveHand.set(-0.78, SHOULDER.y + 0.08 + flutter, -0.16), a.dive);
     gripTargetL.lerp(_diveHand.set(0.78, SHOULDER.y + 0.08 - flutter, -0.16), a.dive);
   }
+  if (down) {
+    const limp = smooth01(a.dead / 0.35), fling = smooth01((a.dead - 0.1) / 0.5);
+    gripTargetR.lerp(_diveHand.set(lerp(-0.5, -0.98, fling), lerp(0.45, SHOULDER.y + 0.22, fling), lerp(0.3, -0.12, fling)), limp);
+    gripTargetL.lerp(_diveHand.set(lerp(0.5, 0.92, fling), lerp(0.4, SHOULDER.y - 0.3, fling), lerp(0.3, -0.12, fling)), limp);
+  }
   // how each hand holds what it holds (used to orient the model's hands)
-  if (a.glide > 0.5) { rig.handR = 'glide'; rig.handL = 'glide'; }
+  if (down) { rig.handR = 'relaxed'; rig.handL = 'relaxed'; }
+  else if (a.glide > 0.5) { rig.handR = 'glide'; rig.handL = 'glide'; }
   else if (a.dive > 0.5) { rig.handR = 'relaxed'; rig.handL = 'relaxed'; }
   else if (item && grips.l) { rig.handR = 'side'; rig.handL = drinking ? 'relaxed' : 'side'; }
   else if (melee) { rig.handR = 'pick'; rig.handL = 'pick'; }
-  else { rig.handR = 'grip'; rig.handL = grips.l ? (rlk > 0.3 ? 'relaxed' : 'fore') : 'relaxed'; }
+  else { rig.handR = 'grip'; rig.handL = grips.l ? ((fresh ? reload > 0.14 && reload < 0.7 : rlk > 0.3) ? 'relaxed' : 'fore') : 'relaxed'; }
   if (char.userData.skin) placeSkinHands(char, gripTargetR, gripTargetL);
   solveArm(rig.arms[0], gripTargetR, rig.handR === 'pick' ? 0 : undefined);
   solveArm(rig.arms[1], gripTargetL, rig.handL === 'pick' ? 1 : undefined);
   if (char.userData.skin) driveSkin(char, dt);
+}
+
+/* ---------- knocked out characters: nobody updates them any more, so they finish falling here, then fade into the ground ---------- */
+const falling = new Set();
+const FALL_LASTS = 2.1, SINK_LASTS = 0.7;
+/** Fall down instead of disappearing. `push`: where the blow sends them (world x, z). False if there is nothing to show. */
+function collapse(char, push, ground) {
+  if (!knockOut(char, push)) return false;
+  char.userData.fallGround = ground;
+  char.userData.fallY = char.position.y;
+  char.userData.fallV = 0;
+  falling.add(char);
+  return true;
+}
+function stopFalling(char) {
+  char.userData.anim.dead = null;
+  falling.delete(char);
+}
+const isFalling = (char) => falling.has(char);
+function updateFalling(dt) {
+  for (const char of falling) {
+    const a = char.userData.anim, u = char.userData;
+    // hit in mid-air, or the floor went: keep dropping
+    const floor = u.fallGround ? u.fallGround(char.position.x, char.position.z, u.fallY + 0.3) : u.fallY;
+    if (a.dead < FALL_LASTS && u.fallY > floor + 0.02) {
+      u.fallV += 24 * dt;
+      u.fallY = Math.max(floor, u.fallY - u.fallV * dt);
+      const drop = char.position.y - u.fallY;
+      char.position.y = u.fallY;
+      a.m.py -= drop;
+      for (const f of a.m.feet) f.y -= drop;
+    } else u.fallV = 0;
+    if (a.dead < FALL_LASTS) animateCharacter(char, dt, { facing: a.yaw, pitch: 0, aim: 0, weapon: null, reload: -1, ground: char.userData.fallGround });
+    else {
+      a.dead += dt;
+      char.position.y = char.userData.fallY - ((a.dead - FALL_LASTS) / SINK_LASTS) ** 2 * 0.6;
+      char.userData.blob.visible = false;
+      if (a.dead > FALL_LASTS + SINK_LASTS) { char.position.y = char.userData.fallY; setCharacterVisible(char, false); }
+    }
+  }
 }
 
 function muzzleWorld(char, weapon, out) {
@@ -390,4 +468,4 @@ function muzzleWorld(char, weapon, out) {
   return muzzle.getWorldPosition(out);
 }
 
-export { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld };
+export { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld, flinch, collapse, isFalling, updateFalling, motion };

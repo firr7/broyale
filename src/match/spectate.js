@@ -1,4 +1,4 @@
-import { setCharacterVisible } from '../character/avatar.js';
+import { setCharacterVisible, isFalling } from '../character/avatar.js';
 import { playerMesh, playerGlider, bots } from './actors.js';
 import { match } from './session.js';
 import { input } from '../input/state.js';
@@ -25,7 +25,7 @@ function spectateTarget() {
 function enterSpectate() {
   setInventoryOpen(false);
   match.state = 'spectate';
-  setCharacterVisible(playerMesh, false);
+  if (!isFalling(playerMesh)) setCharacterVisible(playerMesh, false);
   playerGlider.visible = false;
   input.fireHeld = false;
   input.aimHeld = false;
