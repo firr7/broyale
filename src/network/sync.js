@@ -4,7 +4,7 @@ import { clamp } from '../core/math.js';
 import { WEAPONS, WEAPON_NAMES } from '../config/items.js';
 import { GLIDER_Y, DEFAULT_SKINS } from '../character/body.js';
 import { setCharacterShadow } from '../character/skin.js';
-import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld, collapse, isFalling, flinch } from '../character/avatar.js';
+import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld, collapse, isFalling } from '../character/avatar.js';
 import { makeGlider } from '../graphics/glider.js';
 import { spawnTracer } from '../graphics/effects.js';
 import { playGunshot } from '../engine/audio.js';
@@ -156,7 +156,6 @@ function applySnapshot(msg) {
     bot.netTarget.set(e[1], e[2], e[3]);
     bot.facing = e[4];
     bot.netFlags = e[5];
-    if (bot.status === 'alive' && e[6] + e[7] < bot.health + bot.shield - 0.9) flinch(bot.mesh, { x: -Math.sin(bot.facing), z: -Math.cos(bot.facing) }, 0.7);
     bot.health = e[6];
     bot.shield = e[7];
     const held = WEAPON_NAMES[e[8]];

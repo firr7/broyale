@@ -1,6 +1,6 @@
 import { sendHost } from '../network/transport.js';
 import { indicateHit, shieldBreak } from '../ui/damage.js';
-import { setCharacterVisible, collapse, flinch } from '../character/avatar.js';
+import { setCharacterVisible, collapse } from '../character/avatar.js';
 import { playerMesh } from '../match/actors.js';
 import { playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
@@ -32,7 +32,6 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
   const shieldDamage = source === 'the storm' || source === 'fall' ? 0 : Math.min(player.shield, amount);
   const attacker = from || (by && net.remote.get(by)?.pos);
   if (attacker) indicateHit(player.pos, attacker, shieldDamage > 0);
-  if (attacker) flinch(playerMesh, away(player.pos, attacker), 0.35 + amount / 60);
   player.shield -= shieldDamage;
   player.health = Math.max(0, player.health - (amount - shieldDamage));
   ui['damage-flash'].classList.remove('flash', 'shattered');
@@ -81,7 +80,6 @@ function damageBot(bot, amount, byPlayer = false, from = null, healthOnly = fals
   bot.shield = (bot.shield || 0) - absorbed;
   bot.health -= amount - absorbed;
   if (bot.health <= 0) { killBot(bot, byPlayer, from); return true; }
-  if (from) flinch(bot.mesh, away(bot.pos, from), 0.35 + amount / 60);
   if (from) botPanicBuild(bot, from);
   return false;
 }
