@@ -57,11 +57,15 @@ Nel menu `engine/loop.js` disegna `lobbyScene` di `graphics/lobbyStage.js` al po
 
 Il progetto mantiene una scena e una partita attiva per scheda. I moduli condividono stato tramite import espliciti. Per estendere il gioco, tieni le regole indipendenti da DOM e renderer quando possibile. Se due moduli richiedono funzioni l’uno dell’altro, estrai i dati comuni o passa il comportamento come parametro.
 
+## Corsa, sprint e salto
+
+Le curve in `src/character/locomotion.js` esprimono gli angoli in radianti di coscia, ginocchio e piede su otto pose per ciclo. In `avatar.js` la seconda gamba è sfasata di mezzo ciclo. La fase rallenta in volo e l’altezza effettiva del personaggio guida la transizione tra salita e discesa. I valori modificano la posa, senza cambiare velocità, gravità o collisioni. In `skin.js` valuta le tibie prima dei piedi per mantenere le caviglie agganciate nello stesso fotogramma.
+
 ## Piccone a due mani
 
 Il modello 3D originale resta in `art/models/`. Per regolare la lunghezza del manico usa `PICK_STRETCH` in `src/config/pickaxe.js`. In `src/character/pickaxe.js`, `carry` definisce la posa a riposo e `swings` contiene le pose dei due colpi. La sinistra resta alla base del manico (`pick.anchor`). La destra scorre lungo `pick.shaft` alla distanza `pick.sep`. Ogni personaggio conserva il lato del proprio ultimo colpo.
 
-La traiettoria dura mezzo secondo e raggiunge il bersaglio al 30% del movimento. In `src/character/skin.js` la posizione delle spalle e le lunghezze delle braccia derivano dal modello caricato. Il calcolo dei polsi usa la rotazione corrente del piccone per mantenere la presa durante il colpo. La logica dei danni resta separata in `src/combat/weapons.js`. Giocatore, bot e avversari remoti usano la stessa animazione.
+La traiettoria dura mezzo secondo e raggiunge il bersaglio al 40% del movimento. `PICK_PERIOD` e `PICK_IMPACT` in `src/config/pickaxe.js` coordinano ritmo, impatto visivo e suono. Per i giocatori remoti e i bot ricevuti dalla rete, `src/network/remoteSwing.js` avvia il ciclo alla ricezione del segnale di attacco. In `src/character/skin.js` la posizione delle spalle e le lunghezze delle braccia derivano dal modello caricato. Il calcolo dei polsi usa la rotazione corrente del piccone per mantenere la presa durante il colpo. La logica dei danni resta separata in `src/combat/weapons.js`. Giocatore, bot e avversari remoti usano la stessa animazione.
 
 Per lavori paralleli, condividi la stessa copia aggiornata con chi sviluppa il gioco. Usa un ramo Git per ciascuna modifica. Prima di unire i rami, confronta i file cambiati e ripeti i test sul risultato combinato. Un vecchio `src/main.js` monolitico sostituirebbe l’avvio modulare.
 

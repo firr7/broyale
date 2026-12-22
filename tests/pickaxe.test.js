@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Group, Vector3 } from 'three';
 import { posePickaxe } from '../src/character/pickaxe.js';
-import { PICK_GRIP_Y } from '../src/config/pickaxe.js';
+import { PICK_GRIP_Y, PICK_IMPACT } from '../src/config/pickaxe.js';
 import { WEAPON_HELD_SCALE } from '../src/character/body.js';
 
 function character() {
@@ -23,7 +23,7 @@ test('Pickaxe swings alternate independently for each character, even during hel
   const player = character(), bot = character();
   player.pose(-1);
   assert.ok(player.pose(0.18).twist < 0);
-  assert.ok(player.pose(0.3).sep < 0.25);
+  assert.ok(player.pose(PICK_IMPACT).sep < 0.25);
   player.pose(0.97);
   assert.ok(player.pose(0.18).twist > 0);
   assert.ok(bot.pose(0.18).twist < 0);
@@ -54,7 +54,7 @@ test('The shaft stays aligned with both grips throughout swings and locomotion',
       rig.mount.updateMatrix();
       if (previous) assert.ok(previous.angleTo(rig.mount.quaternion) < 0.25);
       previous = rig.mount.quaternion.clone();
-      if (frame === 30) assert.ok(shaft.z > 0.95 && tip.y < -0.8);
+      if (t === PICK_IMPACT) assert.ok(shaft.z > 0.95 && tip.y < -0.8);
       if (frame === 100) assert.ok(anchor.distanceTo(carry) < 0.05);
       const grip = new Vector3(0, PICK_GRIP_Y, 0).applyMatrix4(rig.mount.matrix);
       const axis = new Vector3(0, 1, 0).applyQuaternion(rig.mount.quaternion);
@@ -63,6 +63,18 @@ test('The shaft stays aligned with both grips throughout swings and locomotion',
       assert.ok(axis.distanceTo(shaft) < 1e-8);
       assert.ok(sep >= 0.2 && sep <= 0.95);
       assert.ok(grip.addScaledVector(axis, sep).distanceTo(anchor.clone().addScaledVector(shaft, sep)) < 1e-8);
+    }
+  }
+});
+
+test('Pickaxe rotation stays continuous through wind-up, contact and recovery', () => {
+  const { pose, rig } = character();
+  for (let side = 0; side < 2; side++) {
+    let previous;
+    for (let i = 0; i <= 30; i++) {
+      pose(i / 30);
+      if (previous) assert.ok(previous.angleTo(rig.mount.quaternion) < 0.45);
+      previous = rig.mount.quaternion.clone();
     }
   }
 });

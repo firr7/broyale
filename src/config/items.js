@@ -1,8 +1,9 @@
+import { PICK_PERIOD } from './pickaxe.js';
 /* =====================================================================
    Weapons
    ===================================================================== */
 const WEAPONS = {
-  PICKAXE: { model: 'pickaxe', melee: true, damage: 20, rate: 0.5, mag: 0, auto: true, pellets: 1, spread: 0, range: 4.8, reload: 0, glyph: '⛏', rarity: 'common' },
+  PICKAXE: { model: 'pickaxe', melee: true, damage: 20, rate: PICK_PERIOD, mag: 0, auto: true, pellets: 1, spread: 0, range: 4.8, reload: 0, glyph: '⛏', rarity: 'common' },
   SIDEARM: { model: 'pistol', ammo: 'light', rarity: 'common', damage: 24, rate: 0.3, mag: 12, auto: false, pellets: 1, spread: 0.012, range: 110, reload: 1.1, glyph: '⌁' },
   'RANGER AR': { model: 'rifle', ammo: 'medium', rarity: 'uncommon', damage: 21, rate: 0.18, mag: 30, auto: true, pellets: 1, spread: 0.02, range: 140, reload: 1.8, glyph: '╦' },
   'BURST RIFLE': { model: 'burst', ammo: 'medium', rarity: 'epic', damage: 17, rate: 0.13, mag: 30, auto: true, pellets: 1, spread: 0.028, range: 140, reload: 1.9, glyph: '╪' },

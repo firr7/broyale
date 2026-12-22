@@ -1,3 +1,4 @@
+import { PICK_PERIOD, PICK_IMPACT } from '../config/pickaxe.js';
 import { clamp } from '../core/math.js';
 import { loadBinary } from '../core/assets.js';
 import { settings } from './scene.js';
@@ -83,7 +84,7 @@ function playGunshot(weaponName, volume, distance = 0) {
 function playSwing(volume, hit = false, distance = 0) {
   if (!sounds.pickaxe) { playShot(volume, true); return; }
   playSample('pickaxe', { volume: Math.min(1, volume * 5), rate: 0.92 + Math.random() * 0.16, distance });
-  if (hit) playSample('pickhit', { volume: Math.min(1, volume * 6), rate: 0.95 + Math.random() * 0.1, when: 0.12, distance });
+  if (hit) playSample('pickhit', { volume: Math.min(1, volume * 6), rate: 0.95 + Math.random() * 0.1, when: PICK_PERIOD * PICK_IMPACT, distance });
 }
 /* reload: magazine out at the start, a few quiet handling clicks in the middle, magazine in at the end */
 let reloadSources = [];

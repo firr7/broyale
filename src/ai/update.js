@@ -1,3 +1,4 @@
+import { pickPhase } from '../config/pickaxe.js';
 import { camera } from '../engine/scene.js';
 import { clampToIsland, terrainY } from '../world/terrain.js';
 import { resolveCollisions } from '../physics/movement.js';
@@ -351,7 +352,7 @@ function updateBots(dt) {
         firing: mesh.userData.anim.recoil > 0.3, weapon: bot.held,
         reload: bot.reloadUntil ? clamp(1 - (bot.reloadUntil - match.time) / bot.stats.reload, 0, 1) : -1,
         use: bot.using ? (match.time - bot.using.start) / (bot.using.end - bot.using.start) : -1,
-        swing: match.time - (bot.swingStart ?? -9) < 0.5 ? (match.time - bot.swingStart) / 0.5 : -1,
+        swing: pickPhase(match.time - (bot.swingStart ?? -9)),
       });
       placeBlob(mesh, bot.pos.x, bot.pos.z, bot.pos.y);
     }

@@ -1,3 +1,4 @@
+import { pickPhase } from '../config/pickaxe.js';
 import { WEAPON_NAMES } from '../config/items.js';
 import { BOT_STATUS } from './protocol.js';
 
@@ -17,7 +18,7 @@ export function packBots(bots, time) {
     data.setInt32(i, Math.round(bot.pos.z * 100)); i += 4;
     data.setInt16(i, Math.round((bot.facing % (Math.PI * 2)) * 100)); i += 2;
     bytes[i++] = (bot.aiming ? 1 : 0) | (bot.sprinting ? 2 : 0) | (bot.airborne ? 4 : 0) |
-      (bot.using ? 8 : 0) | (bot.reloadUntil ? 16 : 0) | (time - (bot.swingStart ?? -9) < 0.5 ? 32 : 0) |
+      (bot.using ? 8 : 0) | (bot.reloadUntil ? 16 : 0) | (pickPhase(time - (bot.swingStart ?? -9)) >= 0 ? 32 : 0) |
       (bot.status === 'gliding' && bot.skydive ? 64 : 0);
     bytes[i++] = Math.max(0, Math.round(bot.health));
     bytes[i++] = Math.round(bot.shield || 0);
