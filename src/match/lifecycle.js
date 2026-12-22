@@ -1,3 +1,4 @@
+import { roundValues } from '../debug/tuning.js';
 import { resetFeedback } from '../ui/damage.js';
 import { SQUAD_MAX } from '../config/modes.js';
 import { ISLANDS } from '../world/terrain.js';
@@ -57,7 +58,7 @@ function startMatch(netStart = null) {
   input.aimHeld = false;
   clearDrops();
   resetDestruction(); // every wall and tree back up, no builds
-  player.mats = 0;
+  Object.assign(player, roundValues(net.online));
   player.build = null;
   resetPlacement();
   pieceView.piece = null;
@@ -78,7 +79,7 @@ function startMatch(netStart = null) {
     busRoute.left = false;
   } else planBusRoute();
   Object.assign(player, {
-    health: 100, shield: 0, alive: true, eliminations: 0, using: null,
+    alive: true, eliminations: 0, using: null,
     slots: [null, null, null, null, null], active: -1, pools: { light: 0, medium: 0, shells: 0 }, // like Fortnite: just the pickaxe
     recoil: { up: 0, side: 0, recovery: 0 }, bloom: 0,
     pitch: -0.35, jumpVelocity: 0, grounded: false, reloading: false, lastShot: -10, swapStart: -10, swingStart: -10,

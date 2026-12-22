@@ -33,12 +33,14 @@ function setPauseOpen(open) {
     input.dragging = false;
     const kind = match.mode === 'versus' ? 'VERSUS' : match.mode === 'squad' || net.remote.size ? 'SQUADS' : 'SOLO';
     $('#pause-eyebrow').textContent = `${matchIsland.name} · ${kind}`;
+    $('#pause-main .debug-entry').hidden = net.online || match.state === 'spectate';
     showPausePage('main');
     document.exitPointerLock?.();
   } else tryLock();
 }
 /** Hide the menu without grabbing the mouse again (match over, back to the lobby). */
 function closePause() {
+  $('#debug-panel').close();
   input.pauseOpen = false;
   $('#pause-menu').classList.add('hidden');
   disarmExit();

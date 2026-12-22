@@ -37,6 +37,8 @@ try {
         'physics/movement', 'building/actions', 'building/destruction', 'network/motion', 'combat/items', 'engine/scene', 'match/storm'];
       window.g = Object.assign({}, ...await Promise.all(imports.map(path => import('/src/' + path + '.js'))));
       g.renderer.render = () => {};
+      const { preset } = await import('/src/debug/tuning.js');
+      Object.assign(preset, { health: 31, shield: 60, speedScale: 2, jumpScale: 2, mats: 800 });
       g.squad.members[0].name = name;
       g.other = () => [...g.net.remote.values()][0];
       g.items = () => g.drops.map(d => [d.id, d.item, d.x, d.y, d.z]);
@@ -146,6 +148,8 @@ try {
   const start = async () => {
     await host.evaluate(() => document.querySelector('#play-button').click());
     await waitBoth(() => g.match.state === 'bus' && g.net.online && g.drops.length > 0);
+    const initial = await both(() => [g.player.health, g.player.shield, g.player.speedScale, g.player.jumpScale, g.player.mats]);
+    for (const stats of initial) assert.deepEqual(stats, [100, 0, 1, 1, 0]);
     await guest.waitForFunction(() => g.net.received > 0);
     console.log('Shared map and floor', await both(() => g.layoutId()), await sameLoot());
   };

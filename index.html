@@ -18,6 +18,10 @@
         <div class="logo"><span>SKY</span>FALL</div>
         <nav class="lobby-tabs"><span class="tab active">PLAY</span></nav>
         <div class="lobby-info" id="lobby-info"><b>30</b> PLAYERS <i></i> <b>12</b> LOCATIONS</div>
+        <div class="debug-entry">
+          <input type="text" aria-label="Menu code" placeholder="DEV CODE" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16" />
+          <button type="button" hidden>›_ DEBUG</button>
+        </div>
       </header>
       <section class="beta-card" aria-label="Open beta progress">
         <svg viewBox="0 0 88 80" aria-hidden="true">
@@ -211,6 +215,17 @@
       </div>
     </div>
 
+    <dialog id="debug-panel" aria-labelledby="debug-title">
+      <button id="debug-close" type="button" aria-label="Close debug console">×</button>
+      <p class="pause-eyebrow" id="debug-scope"></p>
+      <h2 id="debug-title">DEBUG CONSOLE</h2>
+      <div id="debug-fields"></div>
+      <div class="pause-row">
+        <button id="debug-reset" type="button" class="pause-btn small">DEFAULTS</button>
+        <button id="debug-apply" type="button" class="pause-btn small primary">APPLY</button>
+      </div>
+    </dialog>
+
     <div id="pause-menu" class="pause-menu hidden">
       <div class="pause-panel">
         <p class="pause-eyebrow" id="pause-eyebrow">VERDANT REACH · SOLO</p>
@@ -220,6 +235,10 @@
           <button id="pause-resume" class="pause-btn primary" type="button">RESUME</button>
           <button id="pause-options" class="pause-btn" type="button">OPTIONS</button>
           <button id="pause-exit" class="pause-btn danger" type="button">EXIT GAME</button>
+          <div class="debug-entry">
+            <input type="text" aria-label="Menu code" placeholder="DEV CODE" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16" />
+            <button type="button" hidden>›_ DEBUG</button>
+          </div>
           <p id="pause-exit-note" class="pause-exit-note hidden"></p>
         </div>
         <div id="pause-opts" class="pause-opts hidden">

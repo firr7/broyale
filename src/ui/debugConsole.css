@@ -1,0 +1,46 @@
+.debug-entry { flex: none; }
+.debug-entry input, .debug-entry button {
+  width: 96px; height: 32px; padding: 0 6px; border: 1px solid #93bcff85;
+  background: #07163b99; color: white; text-align: center;
+  font: 700 16px 'Barlow Condensed', sans-serif; letter-spacing: 1px;
+}
+.debug-entry input::placeholder { color: #c9daff; font-size: 13px; }
+.debug-entry button { cursor: pointer; color: var(--yellow); }
+.debug-entry :is(input, button):is(:focus, :hover) { outline: 2px solid var(--yellow); }
+#debug-panel {
+  width: min(460px, 94vw); max-height: 94dvh; padding: clamp(14px, 4vw, 26px);
+  color: #fff; border: none; border-top: 4px solid var(--yellow);
+  background: linear-gradient(140deg, #193e8d, #0b1946 75%); box-shadow: 0 14px 70px #020617aa;
+}
+#debug-panel::backdrop { background: #030b28b8; }
+#debug-close {
+  position: absolute; right: 8px; top: 8px; width: 36px; height: 36px; cursor: pointer;
+  background: transparent; color: #fff; border: none; font: 26px/1 system-ui;
+}
+#debug-close:hover { background: #ffffff20; }
+#debug-scope { padding-right: 28px; font-size: 13px; letter-spacing: 1.3px; }
+#debug-title { font: clamp(29px, 7vw, 40px)/1.2 var(--head); letter-spacing: 1px; margin: 4px 0 16px; }
+#debug-fields { display: grid; gap: 6px; margin-bottom: 16px; }
+#debug-fields .opt { grid-template-columns: 1fr minmax(70px, 42%) 54px; gap: 8px; padding: 6px 12px; text-transform: uppercase; }
+#debug-fields input { height: 8px; margin: 12px 0; }
+#debug-fields output { font-variant-numeric: tabular-nums; }
+#debug-panel .pause-btn:hover { transform: none; }
+@media (max-width: 700px) {
+  .lobby-bar .debug-entry { margin-left: auto; }
+}
+@media (max-width: 700px) and (max-height: 600px) {
+  .lobby-bar .debug-entry { margin-left: 0; }
+}
+@media (max-width: 425px) and (max-height: 600px) {
+  .lobby-bar { gap: 8px; }
+  .lobby-bar .debug-entry :is(input,button) { width: 78px; letter-spacing: 0; }
+  .menu-screen .beta-card { width: calc(94vw - 194px); max-width: 182px; padding-inline: 5px; }
+  .menu-screen .beta-card svg { display: none; }
+}
+@media (max-height: 470px) {
+  #debug-panel { padding: 10px 16px; }
+  #debug-title { font-size: 23px; margin-bottom: 8px; }
+  #debug-fields { gap: 3px; margin-bottom: 8px; }
+  #debug-fields .opt { padding-block: 0; }
+  #debug-panel .pause-btn { padding-block: 5px; font-size: 17px; }
+}

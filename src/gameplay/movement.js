@@ -81,7 +81,7 @@ function jump() {
   if (match.state !== 'ground' || !player.grounded) return;
   if (player.crouching) toggleCrouch(false);
   player.grounded = false;
-  player.jumpVelocity = 9.5;
+  player.jumpVelocity = 9.5 * player.jumpScale;
 }
 
 function updatePlayer(dt) {
@@ -157,7 +157,7 @@ function updatePlayer(dt) {
   player.aiming = input.aimHeld && !sprint && !player.build;
   if (wantsMove) {
     direction.normalize();
-    const speed = moveSpeed * (player.aiming ? 0.62 : 1) * (sprint ? 1.45 : 1) * (player.crouching ? 0.5 : 1) * (player.using ? 0.45 : 1);
+    const speed = moveSpeed * player.speedScale * (player.aiming ? 0.62 : 1) * (sprint ? 1.45 : 1) * (player.crouching ? 0.5 : 1) * (player.using ? 0.45 : 1);
     // in short steps when the frame rate is low, so a big step can't carry you through a thin wall
     const dist = speed * dt, steps = Math.max(1, Math.ceil(dist / 0.45));
     for (let i = 0; i < steps; i++) {
