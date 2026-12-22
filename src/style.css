@@ -1269,3 +1269,16 @@ div.opt { grid-template-columns: 1fr auto; }
 }
 .stage-plus span { transform: translateY(1px); }
 .stage-plus:hover, .stage-plus:focus-visible { border-color: var(--yellow); background: rgba(9, 18, 52, .65); color: var(--yellow); }
+
+/* phones held sideways narrower than ~800 px (iPhone SE/8, many Androids): the hotbar, its hint and the toasts sit
+   between the arrows (left, up to 156 px) and the INV/BUILD/EDIT column (from 256 px off the right edge), a bit smaller */
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 800px) {
+  .bottom-center, .toast { left: calc((100vw + 164px - 264px) / 2); }
+  .hotbar { gap: 3px; }
+  .hotbar-gap { width: 2px; }
+  .hotbar .slot { width: 36px; height: 36px; }
+  .hotbar .slot .glyph { font-size: 15px; }
+  .hotbar .slot small { font-size: 10px; }
+  .ammo-readout { max-width: calc(100vw - 164px - 264px); }
+  .ammo-readout b, .ammo-readout small { font-size: 12px; }
+}

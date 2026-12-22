@@ -296,6 +296,43 @@ try {
   await page.waitForFunction(() => window.__game.state() === 'result');
   assert.equal(await page.evaluate(() => window.__game.vsInfo().place), '#1');
   console.log('Versus', versus);
+
+  // A phone held sideways (667 px, the smallest common one): one finger holds the forward arrow while another swipes
+  // the view, and the hotbar with its hint stays clear of the arrows and of the INV/BUILD/RLD buttons.
+  const phone = await browser.newPage({ viewport: { width: 667, height: 375 }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
+  phone.setDefaultTimeout(120000);
+  phone.on('pageerror', (err) => { errors.push(err.message); console.error(err); });
+  await phone.addInitScript(() => localStorage.setItem('skyfall-settings', JSON.stringify({ graphics: 'fast' })));
+  await phone.goto(server.resolvedUrls.local[0] + '?debug&offline');
+  await phone.waitForFunction(() => window.__game?.state() === 'menu');
+  await phone.evaluate(() => { document.querySelector('#play-button').click(); window.__game.god(true); });
+  await phone.waitForFunction(() => window.__game.state() === 'bus');
+  await phone.evaluate(() => { window.__game.land(); });
+  await phone.waitForFunction(() => window.__game.state() === 'ground');
+  await phone.evaluate(() => { window.__game.item('BANDAGES'); });
+  const cdp = await phone.context().newCDPSession(phone);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id, radiusX: 4, radiusY: 4, force: 1 })) });
+  const arrow = await phone.evaluate(() => { const r = document.querySelector('[data-key="w"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  const yawOf = () => phone.evaluate(() => { const c = window.__game.camInfo(); return Math.atan2(c.back[0], c.back[2]); });
+  const yaw0 = await yawOf(), at0 = await phone.evaluate(() => window.__game.playerPos());
+  await touch('touchStart', [[...arrow, 1]]);
+  await touch('touchStart', [[...arrow, 1], [380, 140, 2]]);
+  for (let k = 1; k <= 5; k++) { await touch('touchMove', [[...arrow, 1], [380 + k * 20, 140, 2]]); await phone.waitForTimeout(60); }
+  await phone.waitForTimeout(300);
+  const yaw1 = await yawOf(), at1 = await phone.evaluate(() => window.__game.playerPos());
+  await touch('touchEnd', [[...arrow, 1]]);
+  await touch('touchEnd', []);
+  assert.ok(Math.abs(yaw1 - yaw0) > 0.1, 'The view turns while the other finger holds an arrow');
+  assert.ok(Math.hypot(at1[0] - at0[0], at1[2] - at0[2]) > 1, 'and the player walks');
+  const hud = await phone.evaluate(() => {
+    const box = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+    return { hint: document.querySelector('#ammo-count').textContent, boxes: ['.hotbar', '#ammo-count', '.touch-move', '#touch-inv', '#touch-build', '#touch-reload'].map(box) };
+  });
+  const [hotbar, hint, ...buttons] = hud.boxes;
+  for (const b of buttons) assert.ok(apart(hotbar, b) && apart(hint, b), `Hotbar and hint clear of the touch buttons ${JSON.stringify(hud)}`);
+  assert.match(hud.hint, /FIRE TO USE/);
+  console.log('Phone', { turned: +(yaw1 - yaw0).toFixed(2), walked: +Math.hypot(at1[0] - at0[0], at1[2] - at0[2]).toFixed(1), hint: hud.hint });
+  await phone.close();
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
