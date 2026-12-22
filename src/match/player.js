@@ -4,7 +4,7 @@ import { WEAPONS } from '../config/items.js';
 
 const player = {
   pos: new THREE.Vector3(0, 60, 0), yaw: 0, pitch: -0.3, jumpVelocity: 0, grounded: false,
-  health: 100, shield: 0, alive: true, eliminations: 0,
+  speedScale: 1, jumpScale: 1, health: 100, shield: 0, alive: true, eliminations: 0,
   slots: [null, null, null, null, null], active: -1, pools: { light: 0, medium: 0, shells: 0 },
   recoil: { up: 0, side: 0, recovery: 0 },
   lastShot: -10, using: null, reloading: false, bloom: 0, reloadStart: 0, reloadEnd: 0, swapStart: -10, swingStart: -10,

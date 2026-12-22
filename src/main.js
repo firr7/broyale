@@ -12,7 +12,9 @@ import './input/controls.js';
 import './input/exit.js';
 
 import { initLevel } from './ui/progression.js';
+import { initDebugConsole } from './ui/debugConsole.js';
 
+initDebugConsole();
 initLevel();
 makeWorld();
 loadPlayerModel();
