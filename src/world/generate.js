@@ -1,13 +1,10 @@
 import { districts } from '../config/districts.js';
 import { locations, cabinSites } from './terrain.js';
 import { random } from './random.js';
-import { makeIsland } from './islands.js';
-import { scatterNature } from './nature.js';
 import { crossing, square } from './streets.js';
 import { houses, makeBuilding, makeBlock, finalizeBuildings } from './buildings.js';
 import { propKit, LANDMARKS } from './landmarks.js';
 import { VILLAGE_LAYOUTS } from './layouts.js';
-import { addLoot } from './chests.js';
 import { TAU } from '../core/math.js';
 import { stdMat } from '../graphics/materials.js';
 
@@ -101,11 +98,4 @@ function makeVillages() {
   finalizeBuildings();
 }
 
-function makeWorld() {
-  makeIsland();
-  makeVillages();
-  addLoot();
-  scatterNature();
-}
-
-export { makeWorld };
+export { makeVillages };

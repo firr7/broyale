@@ -410,13 +410,14 @@ function playerModelFallback(error) {
   playerModelFailed = true;
   for (const char of allCharacters) showBakedFigure(char);
 }
+/** Load the character and dress everyone in it. The promise never fails (a built-in figure takes its place). */
 function loadPlayerModel() {
   let url;
-  try { url = new URL(PLAYER_MODEL_URL, document.baseURI).href; } catch (error) { playerModelFallback(error); return; }
-  try { loadPlayerModelFrom(url); } catch (error) { playerModelFallback(error); }
+  try { url = new URL(PLAYER_MODEL_URL, document.baseURI).href; } catch (error) { playerModelFallback(error); return Promise.resolve(); }
+  try { return loadPlayerModelFrom(url); } catch (error) { playerModelFallback(error); return Promise.resolve(); }
 }
 function loadPlayerModelFrom(url) {
-  loadBinary(url).then((data) => new Promise((resolve, reject) => new GLTFLoader().parse(data, '', resolve, reject))).then((gltf) => {
+  return loadBinary(url).then((data) => new Promise((resolve, reject) => new GLTFLoader().parse(data, '', resolve, reject))).then((gltf) => {
     try {
       playerModel = preparePlayerModel(gltf.scene, gltf.animations || []);
     } catch (error) {

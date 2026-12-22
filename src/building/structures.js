@@ -136,7 +136,7 @@ function createBuild(spec, id, owner = '', mask = 0) {
   markNear(b, true);
   addBuildToOccGrid(b);
   b.grounded = buildGrounded(b);
-  shadowDirtyNear(b.cx, b.cz);
+  shadowDirtyNear(b.cx, b.cz, b.y0);
   return b;
 }
 /** Edit a piece: the tiles in the mask are knocked out (0: whole again). */
@@ -147,7 +147,7 @@ function editBuild(b, mask) {
   buildParts(b);
   buildColliders(b);
   addToSet(b, buildSet(b.type, mask));
-  shadowDirtyNear(b.cx, b.cz);
+  shadowDirtyNear(b.cx, b.cz, b.y0);
   return true;
 }
 
@@ -169,7 +169,7 @@ function destroyBuild(b, fx = true) {
     const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z);
     if (d < 90) playTone(95, 0.16, 0.16 * (1 - d / 90), 'sawtooth');
   }
-  shadowDirtyNear(b.cx, b.cz);
+  shadowDirtyNear(b.cx, b.cz, b.y0);
 }
 function clearBuilds() {
   for (const b of [...builds.values()]) destroyBuild(b, false);

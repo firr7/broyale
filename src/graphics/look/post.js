@@ -153,6 +153,12 @@ function makeTargets(w, h, samples) {
   targets = { w, h, samples, all, scene: sceneT, depth, aoA: make(hw, hh), aoB: make(hw, hh), bloom, rays: make(w >> 2, h >> 2) };
 }
 
+/** The picture the scene is drawn into (made here if needed). */
+function sceneTarget(renderer, samples) {
+  renderer.getDrawingBufferSize(size);
+  if (!targets || targets.w !== size.x || targets.h !== size.y || targets.samples !== samples) makeTargets(size.x, size.y, samples);
+  return targets.scene;
+}
 function run(renderer, material, target) {
   quad.material = material;
   renderer.setRenderTarget(target);
@@ -161,8 +167,7 @@ function run(renderer, material, target) {
 
 /** Draw the scene with everything on top. `options`: { ao, bloom, rays, samples, exposure }. */
 function renderWithPost(renderer, scene, camera, options) {
-  renderer.getDrawingBufferSize(size);
-  if (!targets || targets.w !== size.x || targets.h !== size.y || targets.samples !== options.samples) makeTargets(size.x, size.y, options.samples);
+  sceneTarget(renderer, options.samples);
   const t = targets;
   renderer.info.autoReset = false; // (count the whole frame, not just the last pass)
   renderer.info.reset();
@@ -228,4 +233,12 @@ function renderWithPost(renderer, scene, camera, options) {
   renderer.info.autoReset = true;
 }
 
-export { renderWithPost };
+/** Build the shader of the sun's rays too: it's only used when the sun is in sight. */
+function warmRays(renderer) {
+  if (!targets) return;
+  rays.uniforms.tDepth.value = targets.depth;
+  run(renderer, rays, targets.rays);
+  renderer.setRenderTarget(null);
+}
+
+export { renderWithPost, sceneTarget, warmRays };

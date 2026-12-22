@@ -49,6 +49,7 @@ style.textContent = `
 #prova .due{margin-top:6px}
 #prova .due button{grid-column:1/-1}
 #prova.chiuso .due{display:none}
+body:has(#loading) #prova{display:none}
 #prova .tre{grid-template-columns:repeat(3,1fr)}
 #prova p{margin:8px 0 0;color:#c3cdec;font-weight:500;font-size:12px}
 #prova .fps{font-variant-numeric:tabular-nums;color:#fff}`;

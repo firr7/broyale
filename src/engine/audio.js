@@ -29,17 +29,24 @@ const SOUND_FILES = {
 };
 const sounds = {};
 let soundsRequested = false;
+/** Fetch and decode them all; one promise per sound (they never fail: a missing sound falls back to a synthesized one). */
 function loadSounds() {
-  if (soundsRequested) return;
+  if (soundsRequested) return [];
+  let decoder = audioCtx;
+  if (!decoder) {
+    // browsers only allow playing after a tap or a key, but an offline context can decode right away
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    try { decoder = new Offline(1, 1, 44100); } catch { return []; }
+  }
   soundsRequested = true;
-  for (const [name, path] of Object.entries(SOUND_FILES)) {
+  return Object.entries(SOUND_FILES).map(async ([name, path]) => {
     let url;
-    try { url = new URL(path, document.baseURI).href; } catch { continue; }
-    loadBinary(url)
-      .then((data) => new Promise((resolve, reject) => audioCtx.decodeAudioData(data, resolve, reject)))
+    try { url = new URL(path, document.baseURI).href; } catch { return; }
+    await loadBinary(url)
+      .then((data) => new Promise((resolve, reject) => decoder.decodeAudioData(data, resolve, reject)))
       .then((buffer) => { sounds[name] = buffer; })
       .catch(() => { /* keep the built-in synthesized sound */ });
-  }
+  });
 }
 /** Play a recorded sound (or part of it). Far sounds are quieter and muffled. Returns the source, or null. */
 let voices = 0;
@@ -148,4 +155,4 @@ function playTone(freq, duration = 0.08, volume = 0.12, type = 'square', delay =
   osc.stop(t + duration + 0.02);
 }
 
-export { audioCtx, initAudio, sounds, voices, playSample, playGunshot, playSwing, reloadSources, playReloadSound, cancelReload, masterGain, audioOut, playTone };
+export { audioCtx, initAudio, loadSounds, sounds, voices, playSample, playGunshot, playSwing, reloadSources, playReloadSound, cancelReload, masterGain, audioOut, playTone };

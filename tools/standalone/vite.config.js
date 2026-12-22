@@ -30,7 +30,8 @@ const oneFile = {
       if (file === page) continue;
       if (file.type === 'chunk') {
         html = html.replace(new RegExp(`\\s*<script[^>]*src="[^"]*${file.fileName}"[^>]*></script>`), '');
-        const code = file.code.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
+        // (vite fills in the list of files to fetch ahead later on; here everything is already in the page)
+        const code = file.code.replace(/\b__VITE_PRELOAD__\b/g, 'void 0').replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
         html = html.replace('</body>', () => `<script type="module">${code}</script>\n</body>`);
       } else if (name.endsWith('.css')) html = html.replace(new RegExp(`<link[^>]*href="[^"]*${file.fileName}"[^>]*>`), () => `<style>${file.source}</style>`);
       else this.warn(`left out: ${name}`);

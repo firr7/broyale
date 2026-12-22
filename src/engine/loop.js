@@ -1,15 +1,15 @@
 import * as THREE from 'three';
-import { scene, camera, graphicsLevel, renderer, sun, clock } from './scene.js';
+import { scene, camera, graphicsLevel, renderer, clock } from './scene.js';
 import { keys, input } from '../input/state.js';
 import { updateCollapses } from '../building/destruction.js';
-import { shadowsWanted } from '../building/shadows.js';
+import { takeShadowWork } from '../building/shadows.js';
 import { animatedProps } from '../world/landmarks.js';
 import { clamp } from '../core/math.js';
 import { updateEffects } from '../graphics/effects.js';
 import { updateBusSound } from './busAudio.js';
 import { clouds } from '../graphics/clouds.js';
-import { bots, bus, playerMesh } from '../match/actors.js';
-import { setCharacterVisible, updateFalling } from '../character/avatar.js';
+import { bots, bus } from '../match/actors.js';
+import { updateFalling } from '../character/avatar.js';
 import { player } from '../match/player.js';
 import { match, busRoute, pitchMin, pitchMax } from '../match/session.js';
 import { ui, fullMapCtx, FULL_MAP, setText } from '../ui/dom.js';
@@ -27,8 +27,8 @@ import { updateStormEffects } from '../match/stormEffects.js';
 import { updatePlayer } from '../gameplay/movement.js';
 import { updateCamera, updateHouseInterior } from '../graphics/camera.js';
 import { lobbyScene } from '../graphics/lobbyStage.js';
-import { look, drawIsland } from '../graphics/look/index.js';
-import { playerModel } from '../character/skin.js';
+import { look, drawIsland, redrawShadows, refreshShadows } from '../graphics/look/index.js';
+import { warmNow, isReady } from './warmup.js';
 import { renderMap, drawMap, updateWaypoints } from '../ui/map.js';
 import { updateSquadHud } from '../ui/squad.js';
 import { updateDamageNumbers } from '../ui/damage.js';
@@ -116,13 +116,13 @@ function frame(render) {
   updateSquadHud();
   updateDamageNumbers(dt);
   updateCollapses();
-  // the island's shadows are drawn once; redrawn (not too often) after something was built or broken
-  if (render && lastFrameAt - lastShadowAt > (graphicsLevel === 'fast' ? 1500 : 600) && shadowsWanted(camera.position)) {
-    renderer.shadowMap.needsUpdate = true;
-    sun.shadow.needsUpdate = true;
-    lastShadowAt = lastFrameAt;
+  // the island's shadows are drawn once; where something was built or broken, that bit is redrawn
+  if (render && shownScene === scene && lastFrameAt - lastShadowAt > (graphicsLevel === 'fast' ? 400 : 200)) {
+    const changed = takeShadowWork(camera.position);
+    if (changed) { refreshShadows(changed); lastShadowAt = lastFrameAt; }
   }
   if (look.level !== graphicsLevel) look.set({ level: graphicsLevel });
+  if (render && !isReady()) warmNow();
   const view = render ? viewScene() : null;
   if (perfStats.on) {
     const t1 = performance.now();
@@ -139,38 +139,11 @@ function draw(view) {
   else renderer.render(view, camera);
 }
 
-/**
- * The menu draws the lobby stage instead of the island. The island is still drawn once at start-up
- * (and once more when the character model arrives) so its shaders and shadows are ready before the
- * first match, as when the menu showed it; the stage then paints over that frame.
- */
-let shownScene = null, warmedFor;
-const warmPos = new THREE.Vector3(), warmQuat = new THREE.Quaternion();
+/** The menu draws the lobby stage instead of the island (everything on the island was made ready while loading: warmup.js). */
+let shownScene = null;
 function viewScene() {
   const view = match.state === 'menu' ? lobbyScene : scene;
-  if (view === lobbyScene && warmedFor !== playerModel) {
-    warmedFor = playerModel;
-    // the whole island from high up (and your character in view), so nearly every material gets compiled
-    warmPos.copy(camera.position);
-    warmQuat.copy(camera.quaternion);
-    camera.position.set(0, 700, 700);
-    camera.lookAt(0, 0, 0);
-    camera.updateMatrixWorld();
-    playerMesh.position.set(0, 0, 0);
-    setCharacterVisible(playerMesh, true);
-    renderer.shadowMap.needsUpdate = true;
-    sun.shadow.needsUpdate = true;
-    drawIsland(camera, playerMesh.position, 0);
-    setCharacterVisible(playerMesh, false);
-    camera.position.copy(warmPos);
-    camera.quaternion.copy(warmQuat);
-    camera.updateMatrixWorld();
-  }
-  if (view === scene && shownScene !== scene) {
-    // back on the island: redraw its shadows right away
-    renderer.shadowMap.needsUpdate = true;
-    sun.shadow.needsUpdate = true;
-  }
+  if (view === scene && shownScene !== scene) redrawShadows(); // back on the island
   shownScene = view;
   return view;
 }

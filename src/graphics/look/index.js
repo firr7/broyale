@@ -41,28 +41,29 @@ scene.add(nearSun, nearSun.target);
    waste. For it, small copies with only the plants close by; the big ones are skipped, and the copies are never seen. */
 const plants = [broadTrunks, broadCrowns, pineTrunks, pineCones, rocks];
 const NEAR_CAP = 420;
+let partial = null; // the box of the island's shadows being redrawn (see refreshShadows)
+const usesCopies = (shadowCamera) => shadowCamera === nearSun.shadow.camera || (partial && nearSun.visible);
 const nearPlants = plants.map((big) => {
   const mesh = new THREE.InstancedMesh(big.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), NEAR_CAP);
   let count = 0;
   mesh.frustumCulled = false;
   mesh.castShadow = true;
   mesh.visible = false;
-  mesh.userData.fill = (x, z) => {
+  mesh.userData.fill = (wanted) => {
     count = 0;
     const from = big.instanceMatrix.array, to = mesh.instanceMatrix.array;
     for (let i = 0; i < big.count && count < NEAR_CAP; i++) {
-      const dx = from[i * 16 + 12] - x, dz = from[i * 16 + 14] - z;
-      if (dx * dx + dz * dz > 92 * 92) continue;
+      if (!wanted(from[i * 16 + 12], from[i * 16 + 13], from[i * 16 + 14])) continue;
       for (let k = 0; k < 16; k++) to[count * 16 + k] = from[i * 16 + k];
       count++;
     }
     mesh.instanceMatrix.needsUpdate = true;
   };
   mesh.onBeforeRender = () => { mesh.count = 0; };
-  mesh.onBeforeShadow = (r, o, c, shadowCamera) => { mesh.count = shadowCamera === nearSun.shadow.camera ? count : 0; };
+  mesh.onBeforeShadow = (r, o, c, shadowCamera) => { mesh.count = usesCopies(shadowCamera) ? count : 0; };
   scene.add(mesh);
   let all = 0;
-  big.onBeforeShadow = (r, o, c, shadowCamera) => { all = big.count; if (shadowCamera === nearSun.shadow.camera) big.count = 0; };
+  big.onBeforeShadow = (r, o, c, shadowCamera) => { all = big.count; if (usesCopies(shadowCamera)) big.count = 0; };
   big.onAfterShadow = () => { big.count = all; };
   return mesh;
 });
@@ -87,7 +88,8 @@ function aimNearShadows(camera, focus) {
 }
 function refillPlants(focus) {
   filledAt.set(focus.x, focus.z);
-  for (const mesh of nearPlants) mesh.userData.fill(focus.x, focus.z);
+  const near = (x, y, z) => (x - focus.x) ** 2 + (z - focus.z) ** 2 < 92 * 92;
+  for (const mesh of nearPlants) mesh.userData.fill(near);
 }
 
 /* ---------- the shadows of the whole island ---------- */
@@ -115,9 +117,69 @@ function restoreSun() {
   redrawShadows();
 }
 function redrawShadows() {
+  partial = null;
   sun.shadow.needsUpdate = true;
   renderer.shadowMap.needsUpdate = true;
 }
+/** Something changed: redraw the shadows of `box` only (see takeShadowWork), or 'all' of them. */
+function refreshShadows(box) {
+  if (box === 'all' || !look.on || !sun.shadow.map || !sunIsland || sun.shadow.needsUpdate) { redrawShadows(); return; }
+  partial = box;
+  sun.shadow.needsUpdate = true;
+  renderer.shadowMap.needsUpdate = true;
+}
+/*
+ * A piece of the map: the sun's camera is narrowed to the box, and drawing and clearing are kept inside its rectangle, on
+ * whole pixels, so the result is the same as redrawing everything. Building or breaking a wall used to draw the entire
+ * island again, a visible stutter on slower devices.
+ */
+const _corner = new THREE.Vector3();
+/** The rectangle of the map that `partial` covers, in pixels; and the plants that show up in it, picked for the drawing. */
+function aimPartial() {
+  const cam = sun.shadow.camera, half = cam.right, size = sun.shadow.map.width, unit = (half * 2) / size;
+  sun.updateWorldMatrix(true, false);
+  sun.target.updateWorldMatrix(true, false);
+  cam.position.setFromMatrixPosition(sun.matrixWorld);
+  cam.lookAt(_corner.setFromMatrixPosition(sun.target.matrixWorld));
+  cam.updateMatrixWorld();
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    _corner.set(i & 1 ? partial.x0 : partial.x1, i & 2 ? partial.y0 : partial.y1, i & 4 ? partial.z0 : partial.z1).applyMatrix4(cam.matrixWorldInverse);
+    x0 = Math.min(x0, _corner.x); x1 = Math.max(x1, _corner.x); y0 = Math.min(y0, _corner.y); y1 = Math.max(y1, _corner.y);
+  }
+  const pixel = (v) => Math.min(size, Math.max(0, Math.round((v + half) / unit)));
+  const l = pixel(x0), r = Math.max(l + 1, pixel(x1)), b = pixel(y0), t = Math.max(b + 1, pixel(y1));
+  partial.rect = { half, size, unit, l, r, b, t };
+  if (!nearSun.visible) return;
+  const reach = 16, inRect = (x, y, z) => { // (a tree is up to 16 m from its foot)
+    _corner.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
+    return _corner.x > x0 - reach && _corner.x < x1 + reach && _corner.y > y0 - reach && _corner.y < y1 + reach;
+  };
+  for (const mesh of nearPlants) mesh.userData.fill(inRect);
+  filledAt.set(1e9, 1e9); // (back to the ones round the player on the next frame)
+}
+function narrowSun() {
+  const cam = sun.shadow.camera, map = sun.shadow.map, { half, size, unit, l, r, b, t } = partial.rect;
+  Object.assign(cam, { left: l * unit - half, right: r * unit - half, bottom: b * unit - half, top: t * unit - half });
+  cam.updateProjectionMatrix();
+  sun.shadow.getViewport(0).set(l / size, b / size, (r - l) / size, (t - b) / size);
+  map.scissor.set(l, b, r - l, t - b);
+  map.scissorTest = true;
+  return () => {
+    Object.assign(cam, { left: -half, right: half, bottom: -half, top: half });
+    cam.updateProjectionMatrix();
+    sun.shadow.getViewport(0).set(0, 0, 1, 1);
+    map.scissor.set(0, 0, size, size);
+    map.scissorTest = false;
+    sun.shadow.updateMatrices(sun);
+  };
+}
+const drawShadowMaps = renderer.shadowMap.render;
+renderer.shadowMap.render = function (lights, ...rest) {
+  if (!partial?.rect || !sun.shadow.needsUpdate || !lights.includes(sun)) { drawShadowMaps.call(this, lights, ...rest); return; }
+  const widen = narrowSun();
+  try { drawShadowMaps.call(this, lights, ...rest); } finally { widen(); partial = null; }
+};
 
 /* ---------- light of the sky on shiny things (a tiny picture of the sky, made once) ---------- */
 let environment = null;
@@ -183,18 +245,19 @@ function drawIsland(camera, focus, time) {
   let hidden = null;
   if (nearSun.visible) {
     aimNearShadows(camera, focus);
+    if (partial) aimPartial(); // (after the line above, which picks the plants round the player)
     if (sun.shadow.needsUpdate) {
       // the island's map is drawn once and kept: nobody who moves may leave a shadow in it
-      refillPlants(focus);
+      if (!partial) refillPlants(focus);
       hidden = [];
       for (const char of allCharacters) if (char.visible) char.traverse((o) => { if (o.isMesh && o.castShadow) { o.castShadow = false; hidden.push(o); } });
       nearSun.shadow.needsUpdate = !nearSun.shadow.map;
     } else nearSun.shadow.needsUpdate = !coarse || frameNo % 2 === 0;
     if (nearSun.shadow.needsUpdate) renderer.shadowMap.needsUpdate = true;
-  }
+  } else if (partial) aimPartial();
   if (look.level === 'fast') renderer.render(scene, camera);
   else renderWithPost(renderer, scene, camera, { ao: look.ao, bloom: look.bloom, rays: look.rays, samples: look.samples, exposure: 1.04 });
   if (hidden) for (const o of hidden) o.castShadow = true;
 }
 
-export { look, lookState, drawIsland };
+export { look, lookState, drawIsland, redrawShadows, refreshShadows };

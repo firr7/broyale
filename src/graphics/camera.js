@@ -134,7 +134,8 @@ function updateCamera(dt) {
   camera.lookAt(cameraLook);
 }
 
-const interiorLight = new THREE.PointLight('#ffd29a', 0, 30, 1.2);
+const LAMP = new THREE.Color('#ffd29a'), BUS_GLOW = new THREE.Color('#a3e6ee');
+const interiorLight = new THREE.PointLight(LAMP, 0, 30, 1.2);
 interiorLight.position.set(0, -100, 0);
 scene.add(interiorLight);
 function updateHouseInterior(dt) {
@@ -144,6 +145,21 @@ function updateHouseInterior(dt) {
     interiorLight.position.copy(house.lamp);
     // in tall buildings, the lamp of the floor you're on
     if (house.storeys) interiorLight.position.y += clamp(Math.floor((player.pos.y - house.floorY + 1) / STOREY), 0, house.storeys.n - 1) * STOREY;
+  }
+  // the same light glows behind the bus while it flies: the number of lights must never change, or every shader is rebuilt
+  if (!house && bus.visible && !bus.userData.van.visible) {
+    bus.userData.body.localToWorld(interiorLight.position.copy(bus.userData.thruster));
+    interiorLight.color.copy(BUS_GLOW);
+    interiorLight.distance = 14;
+    interiorLight.decay = 2;
+    interiorLight.intensity = 5;
+    return;
+  }
+  if (interiorLight.distance !== 30) {
+    interiorLight.color.copy(LAMP);
+    interiorLight.distance = 30;
+    interiorLight.decay = 1.2;
+    interiorLight.intensity = 0;
   }
   interiorLight.intensity = approach(interiorLight.intensity, house ? 60 : 0, 6, dt);
 }
