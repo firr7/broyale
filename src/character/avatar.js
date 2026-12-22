@@ -1,3 +1,4 @@
+import { stride, updateFlight } from './locomotion.js';
 import { PICK_MODEL_SCALE } from '../config/pickaxe.js';
 import { posePickaxe } from './pickaxe.js';
 import * as THREE from 'three';
@@ -121,7 +122,7 @@ function setCharacterVisible(char, visible) {
 
 function resetRig(char, x, z, facing) {
   const a = char.userData.anim;
-  Object.assign(a, { yaw: facing, px: x, pz: z, swingPrev: -1, swingSide: 0, speed: 0, phase: 0, aim: 0, sprint: 0, air: 0, glide: 0, move: 0, recoil: 0, flash: 0, turning: false });
+  Object.assign(a, { yaw: facing, px: x, pz: z, remoteStart: null, prevY: undefined, wasAir: false, landStrength: 0, dive: 0, crouch: 0, legYaw: 0, swingPrev: -1, swingSide: 0, speed: 0, phase: 0, aim: 0, sprint: 0, air: 0, glide: 0, move: 0, recoil: 0, flash: 0, turning: false });
   char.rotation.y = facing;
 }
 
@@ -211,29 +212,24 @@ function animateCharacter(char, dt, o) {
   // --- blends ---
   a.aim = approach(a.aim, o.aim ? 1 : 0, 12, dt);
   a.sprint = approach(a.sprint, o.sprint ? 1 : 0, 8, dt);
-  a.air = approach(a.air, o.airborne ? 1 : 0, 10, dt);
+  updateFlight(a, char.position.y, !!o.airborne, gliding, dt);
   a.glide = approach(a.glide, gliding && !skydive ? 1 : 0, 6, dt);
   a.dive = approach(a.dive || 0, skydive ? 1 : 0, 5, dt);
   a.move = approach(a.move, moving || a.turning ? (moving ? 1 : 0.4) : 0, 10, dt);
   a.recoil *= Math.exp(-16 * dt);
   a.crouch = approach(a.crouch || 0, o.crouch ? 1 : 0, 12, dt);
-  // landing: a quick dip in the knees (deeper after a longer fall)
-  if (a.wasAir && !o.airborne && !gliding) a.land = Math.min(1, 0.35 + (a.airTime || 0) * 0.55);
-  a.airTime = o.airborne && !gliding ? (a.airTime || 0) + dt : 0;
-  a.wasAir = !!o.airborne && !gliding;
-  a.land = Math.max(0, (a.land || 0) - dt * 3.4);
-
   // --- the lower body turns towards where it's going (running diagonally or sideways), backpedals when going
   //     backwards; the upper body keeps facing where it looks / aims ---
   const moveAng = moving ? Math.atan2(vs, vf) : 0;
   const back = moving && Math.abs(moveAng) > 1.8;
   const legYawGoal = clamp(back ? angleDiff(0, moveAng - Math.PI) : moveAng, -0.8, 0.8) * (1 - a.crouch * 0.4);
   a.legYaw = approach(a.legYaw || 0, moving ? legYawGoal : 0, 9, dt);
-  // steps: cadence grows with speed (≈2 steps a second walking, ≈3 sprinting); one cycle = two steps
-  const sp = a.speed;
-  const cadence = 1.55 + 0.13 * sp - 0.0025 * sp * sp;
-  a.phase += dt * Math.PI * cadence * (back ? -1 : 1) * (moving ? 1 : a.turning ? 0.6 : 0);
-  const run = smooth01((sp - 4.5) / 5) * (1 - a.crouch); // 0 walking … 1 running
+  const sp = Math.min(a.speed, 16);
+  const sprint = a.sprint * (1 - a.aim) * smooth01(sp / 10);
+  const run = smooth01((sp - 4.5) / 5) * (1 - a.crouch);
+  const cadence = 1.55 + 0.13 * sp + 0.23 * sprint;
+  const groundedMove = a.move * (1 - a.air);
+  a.phase += dt * Math.PI * cadence * (back ? -1 : 1) * (moving ? 1 : a.turning ? 0.6 : 0) * (1 - a.air);
 
   // --- legs: thigh swing, knee bend through the swing (heels kick up when running), a little give in the stance,
   //     feet rolling heel → toe; hips at the height the standing leg gives them, plus a bounce when running ---
@@ -246,6 +242,11 @@ function animateCharacter(char, dt, o) {
     const swing = Math.pow(Math.max(0, Math.cos(ph - run * 0.5)), 1.3);
     let knee = (kneeStance + (kneeSwing - kneeStance) * swing) * a.move + 0.04;
     let foot = -lerp(0.3, 0.5, run) * Math.sin(ph - 0.35) * a.move;
+    if (run > 0) {
+      thigh = lerp(thigh, stride(ph, sprint, 0) * a.move, run);
+      knee = lerp(knee, 0.04 + (stride(ph, sprint, 1) - 0.04) * a.move, run);
+      foot = lerp(foot, stride(ph, sprint, 2) * a.move, run);
+    }
     // crouch: deep knee bend, short steps
     thigh = lerp(thigh, -0.95 - sn * amp * 0.45, a.crouch);
     knee = lerp(knee, 1.75 + Math.max(0, Math.cos(ph)) * 0.35 * a.move, a.crouch);
@@ -253,10 +254,12 @@ function animateCharacter(char, dt, o) {
     // landing dip
     thigh -= a.land * 0.45;
     knee += a.land * 0.9;
-    // in the air: one knee up, the other trailing
-    thigh = lerp(thigh, i ? -0.3 : -0.55, a.air);
-    knee = lerp(knee, i ? 0.7 : 1.0, a.air);
-    foot = lerp(foot, 0.35, a.air);
+    // Drive the leading knee, fold the trailing heel, then reach for the ground.
+    const lead = i === a.lead;
+    thigh = lerp(thigh, lead ? lerp(-1.16 - 0.15 * sprint, -0.46, a.descent)
+      : lerp(0.28, -0.12, a.descent), a.air);
+    knee = lerp(knee, lead ? lerp(1.34, 0.32, a.descent) : lerp(1.02, 0.56, a.descent), a.air);
+    foot = lerp(foot, lead ? lerp(0.26, 0.03, a.descent) : lerp(0.98, 0.36, a.descent), a.air);
     const sway = Math.sin(a.t * 2.2 + i * 1.7);
     thigh = lerp(thigh, 0.1 + sway * 0.06, a.glide);
     knee = lerp(knee, 0.3 + sway * 0.05, a.glide);
@@ -271,11 +274,15 @@ function animateCharacter(char, dt, o) {
     const drop = LEG_UP * Math.cos(thigh) + LEG_LOW * Math.cos(thigh + knee);
     if (i) drop1 = drop; else drop0 = drop;
   }
-  const bounce = run * a.move * 0.11 * (0.5 - 0.5 * Math.cos(2 * (a.phase - 0.3)));
-  rig.hips.position.y = lerp(Math.max(drop0, drop1) + FOOT + bounce, HIP_REST, Math.max(a.air, a.glide, a.dive));
+  // The pelvis rises through the flight phase, even when both feet tuck up.
+  const support = Math.max(drop0, drop1) + FOOT;
+  const arc = Math.sin(a.phase) ** 2;
+  const height = HIP_REST - 0.05 - sprint * 0.02 + arc * (0.13 + sprint * 0.055) - a.land * 0.25;
+  const hipsY = lerp(support, Math.max(support, height), run * groundedMove);
+  rig.hips.position.y = lerp(hipsY, HIP_REST, Math.max(a.air, a.glide, a.dive));
   // pelvis: turns with the leg that swings forward, dips on the side of the swinging leg; weight shifts when idle
-  const pelvisTwist = Math.sin(a.phase) * lerp(0.1, 0.17, run) * a.move * (1 - a.crouch * 0.6);
-  const pelvisRoll = Math.cos(a.phase) * 0.05 * a.move * (1 - run * 0.4) * (1 - a.crouch);
+  const pelvisTwist = Math.sin(a.phase) * lerp(0.1, 0.16 + 0.05 * sprint, run) * groundedMove * (1 - a.crouch * 0.6);
+  const pelvisRoll = Math.cos(a.phase) * 0.05 * groundedMove * (1 - run * 0.4) * (1 - a.crouch);
   rig.hips.rotation.order = 'YXZ';
   // (skydiving: the whole body tips forward, belly down)
   rig.hips.rotation.set(run * 0.05 * a.move + a.dive * 1.3, a.legYaw + pelvisTwist, pelvisRoll + a.dive * Math.sin(a.t * 1.7) * 0.06);
@@ -283,15 +290,14 @@ function animateCharacter(char, dt, o) {
 
   // --- spine / head (the spine undoes the pelvis' turn so the chest faces the aim; free arms let the shoulders
   //     swing against the hips a little) ---
-  const sprint = a.sprint * (1 - a.aim);
   const spineYaw = clamp(rel * 0.45, -0.65, 0.65);
   const headYaw = clamp(rel - spineYaw, -1.1, 1.1);
   const lookPitch = clamp(o.pitch, -0.8, 0.8);
   const breathe = Math.sin(a.t * 1.9) * 0.012 * (1 - a.move * 0.5);
-  const spineLean = -lookPitch * 0.22 + lerp(0.06, 0.16, run) * a.move + a.crouch * 0.3 + sprint * 0.2 + a.glide * 0.12 + breathe + a.recoil * 0.04 + a.land * 0.25;
-  const shoulders = -pelvisTwist * 0.7 * (1 - a.aim);
+  const spineLean = -lookPitch * 0.22 + lerp(0.06, 0.16, run) * a.move + a.crouch * 0.3 + sprint * 0.24 + a.air * (0.10 - 0.19 * a.descent - sprint * 0.16) + a.glide * 0.12 + breathe + a.recoil * 0.04 + a.land * 0.25;
+  const shoulders = -pelvisTwist * (0.7 + sprint * 0.25) * (1 - a.aim);
   rig.spine.rotation.set(spineLean - run * 0.05 * a.move, spineYaw - a.legYaw - pelvisTwist + shoulders, clamp(-vs * 0.008 * a.move, -0.1, 0.1) - pelvisRoll * 0.8);
-  rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5 + Math.sin(a.phase * 2) * 0.02 * run * a.move - a.dive * 0.95, headYaw - shoulders * 0.8, 0);
+  rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5 + Math.sin(a.phase * 2) * 0.02 * run * groundedMove - a.dive * 0.95, headYaw - shoulders * 0.8, 0);
 
   // --- weapon pose ---
   const armed = !!o.weapon && a.glide < 0.55 && a.dive < 0.5;
@@ -304,8 +310,8 @@ function animateCharacter(char, dt, o) {
   a.flash = Math.max(0, a.flash - dt);
   let px = lerp(-0.4, -0.3, a.aim), py = lerp(-0.3, 0.2, a.aim), pz = lerp(0.45, 0.55, a.aim);
   px = lerp(px, -0.32, sprint); py = lerp(py, -0.62, sprint); pz = lerp(pz, 0.3, sprint);
-  const bob = Math.sin(a.phase * 2) * lerp(0.02, 0.035, run) * a.move * (1 - a.aim * 0.7);
-  const sway = Math.sin(a.phase) * lerp(0.015, 0.03, run) * a.move;
+  const bob = Math.sin(a.phase * 2) * lerp(0.02, 0.04, run) * groundedMove * (1 - a.aim * 0.7);
+  const sway = Math.sin(a.phase) * lerp(0.015, 0.04, run) * groundedMove;
   const reload = o.reload ?? -1;
   const rlk = reload >= 0 ? Math.sin(reload * Math.PI) : 0;
   const swap = clamp(o.swap ?? 0, 0, 1);

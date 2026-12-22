@@ -1,3 +1,4 @@
+import { pickPhase } from '../config/pickaxe.js';
 import { slotStats } from '../config/arsenal.js';
 import * as THREE from 'three';
 import { keys, input } from '../input/state.js';
@@ -205,7 +206,7 @@ function updatePlayer(dt) {
     facing, pitch: player.pitch, aim: player.aiming, sprint, firing: match.time - player.lastShot < 0.35, airborne: !player.grounded,
     weapon: player.weapon, reload: player.reloading ? (match.time - player.reloadStart) / (player.reloadEnd - player.reloadStart) : -1,
     crouch: player.crouching, swap: 1 - (match.time - player.swapStart) / 0.3,
-    swing: match.time - player.swingStart < 0.5 ? (match.time - player.swingStart) / 0.5 : -1,
+    swing: pickPhase(match.time - player.swingStart),
     use: player.using ? (match.time - player.using.start) / (player.using.end - player.using.start) : -1,
   });
   placeBlob(playerMesh, player.pos.x, player.pos.z, player.pos.y);

@@ -68,6 +68,19 @@ try {
     }
     const [right, left] = swings;
     const rifle = sample(-1, 0, 'RANGER AR');
+    // Feet belong to the skeleton root, so a stale shin transform stretches
+    // a boot during fast movement. Test the actual GLB through several strides.
+    const shinLength = side => bones.get('LowerLeg' + side).getWorldPosition(ch.position.clone())
+      .distanceTo(bones.get('Foot' + side).getWorldPosition(ch.position.clone()));
+    const lengths = ['R', 'L'].map(shinLength);
+    for (let i = 0; i < 96; i++) {
+      const sprint = i >= 32;
+      g.animPreview({ speed: sprint ? 15.95 : 11, sprint, airborne: i >= 48 && i < 72, dt: 1 / 30 });
+      ch.updateMatrixWorld(true);
+      for (const [j, side] of ['R', 'L'].entries()) {
+        if (Math.abs(shinLength(side) - lengths[j]) > 1e-4) throw Error('Detached ankle ' + side + ' at frame ' + i);
+      }
+    }
     ch.visible = false;
     ch.userData.blob.visible = false;
     return { right, left, rifle };

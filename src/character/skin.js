@@ -77,10 +77,17 @@ function preparePlayerModel(scene, animations = []) {
     }
     if (m.curl) m.handSide = m.name.endsWith('R') ? 0 : 1; // fingers: curled at run time, depending on what the hand does
   }
-  // ankle offset from the shin bone (the feet are not children of the legs in this rig)
+  // Feet are children of Root, but their animated positions depend on the
+  // shins. Evaluate them after the shins, never from last frame's pose.
   for (const side of ['L', 'R']) {
     const shin = meta.find((m) => m.name === `LowerLeg${side}`), foot = meta.find((m) => m.name === `Foot${side}`);
-    if (shin && foot) foot.fromShin = foot.restP.clone().sub(shin.restP).applyQuaternion(shin.restQ.clone().invert()), foot.shin = meta.indexOf(shin);
+    if (shin && foot) {
+      foot.fromShin = foot.restP.clone().sub(shin.restP).applyQuaternion(shin.restQ.clone().invert());
+      foot.shin = meta.indexOf(shin);
+      const index = meta.indexOf(foot);
+      order.splice(order.indexOf(index), 1);
+      order.push(index);
+    }
   }
   scene.traverse((o) => {
     if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }

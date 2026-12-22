@@ -1,3 +1,5 @@
+import { pickPhase } from '../config/pickaxe.js';
+import { remoteSwing } from './remoteSwing.js';
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
 import { clamp } from '../core/math.js';
@@ -36,7 +38,7 @@ const avatarPool = [];
 
 function selfState() {
   const flags = (player.aiming ? 1 : 0) | (player.sprinting ? 2 : 0) | (player.crouching ? 4 : 0) | (!player.grounded ? 8 : 0)
-    | (player.reloading ? 16 : 0) | (match.time - player.swingStart < 0.5 ? 32 : 0) | (player.using ? 64 : 0) | (match.state === 'gliding' && player.skydive ? 128 : 0);
+    | (player.reloading ? 16 : 0) | (pickPhase(match.time - player.swingStart) >= 0 ? 32 : 0) | (player.using ? 64 : 0) | (match.state === 'gliding' && player.skydive ? 128 : 0);
   return [net.myId, r2(player.pos.x), r2(player.pos.y), r2(player.pos.z), r2(player.yaw), r2(player.pitch),
     STATE_CODES[match.state] ?? 5, flags, WEAPON_NAMES.indexOf(player.weapon), Math.round(player.health), Math.round(player.shield), player.alive ? 1 : 0];
 }
@@ -202,7 +204,7 @@ function updateRemoteAvatars(dt) {
       facing: rec.yaw + Math.PI, pitch: rec.s === STATE_CODES.gliding ? clamp(rec.pitch, -0.5, 0.5) : rec.pitch,
       aim: !!(rec.flags & 1), sprint: !!(rec.flags & 2), crouch: !!(rec.flags & 4), airborne: !!(rec.flags & 8),
       gliding: rec.s === STATE_CODES.gliding, skydive: rec.s === STATE_CODES.gliding && !!(rec.flags & 128), firing: mesh.userData.anim.recoil > 0.3, weapon: rec.weapon,
-      reload: rec.flags & 16 ? 0.5 : -1, swing: rec.flags & 32 ? (match.time * 2) % 1 : -1, use: rec.flags & 64 ? (match.time * 0.4) % 1 : -1,
+      reload: rec.flags & 16 ? 0.5 : -1, swing: remoteSwing(mesh.userData.anim, rec.flags & 32, match.time), use: rec.flags & 64 ? (match.time * 0.4) % 1 : -1,
     });
     placeBlob(mesh, rec.view.x, rec.view.z, rec.view.y);
     if (glider.visible) {
@@ -247,7 +249,7 @@ function updateBotPuppets(dt) {
         facing: bot.facing, pitch: 0, aim: !!(bot.netFlags & 1), sprint: !!(bot.netFlags & 2), gliding: bot.status === 'gliding', skydive: bot.status === 'gliding' && !!(bot.netFlags & 64),
         airborne: !!(bot.netFlags & 4), firing: mesh.userData.anim.recoil > 0.3, weapon: bot.held || bot.weapon,
         reload: bot.netFlags & 16 ? (match.time * 0.7) % 1 : -1, use: bot.netFlags & 8 ? (match.time * 0.4) % 1 : -1,
-        swing: bot.netFlags & 32 ? (match.time * 2) % 1 : -1,
+        swing: remoteSwing(mesh.userData.anim, bot.netFlags & 32, match.time),
       });
       placeBlob(mesh, bot.pos.x, bot.pos.z, bot.pos.y);
     }

@@ -1,3 +1,4 @@
+import { PICK_PERIOD, PICK_IMPACT } from '../config/pickaxe.js';
 import * as THREE from 'three';
 import { camera, raycaster } from '../engine/scene.js';
 import { PICKAXE_PIECE_DAMAGE } from '../config/building.js';
@@ -85,7 +86,7 @@ function swingPickaxe() {
     if (d < best && hasLineOfSight(player.pos, rec.view)) { best = d; target = rec; }
   }
   if (target) {
-    if (sounds.pickhit) playSample('pickhit', { volume: 0.7, rate: 0.95 + Math.random() * 0.1, when: 0.1 });
+    if (sounds.pickhit) playSample('pickhit', { volume: 0.7, rate: 0.95 + Math.random() * 0.1, when: PICK_PERIOD * PICK_IMPACT });
     const at = target.remoteId ? target.view : target.pos;
     tmpB.set(at.x - fx * 0.5, at.y + 2.2, at.z - fz * 0.5);
     spawnImpact(tmpB, '#ff6a5a');
@@ -100,7 +101,7 @@ function swingPickaxe() {
   const thing = pickaxeTarget();
   if (thing) {
     spawnImpact(thing.point, '#e8e2c8');
-    if (sounds.pickhit) playSample('pickhit', { volume: 0.5, rate: 0.7 + Math.random() * 0.1, when: 0.1 });
+    if (sounds.pickhit) playSample('pickhit', { volume: 0.5, rate: 0.7 + Math.random() * 0.1, when: PICK_PERIOD * PICK_IMPACT });
     else playTone(110, 0.08, 0.12, 'square');
     const res = hitPiece(thing.piece, PICKAXE_PIECE_DAMAGE, thing.point, true);
     if (res && res.broke) playTone(80, 0.18, 0.14, 'sawtooth');
