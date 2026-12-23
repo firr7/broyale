@@ -1,7 +1,8 @@
 import { pickPhase } from '../config/pickaxe.js';
 import { slotStats } from '../config/arsenal.js';
 import * as THREE from 'three';
-import { keys, input } from '../input/state.js';
+import { input, isDown } from '../input/state.js';
+import { keyName } from '../input/bindings.js';
 import { clampToIsland } from '../world/terrain.js';
 import { resolveCollisions } from '../physics/movement.js';
 import { groundAt } from '../world/ground.js';
@@ -43,9 +44,8 @@ const heightAboveGround = () => player.pos.y - groundAt(player.pos.x, player.pos
 /** Gliding: high enough to fold the glider and skydive again? */
 const canCloseGlider = () => match.state === 'gliding' && !player.skydive && heightAboveGround() > GLIDER_CLOSE_HEIGHT;
 
-const SKYDIVE_BANNER = 'SKYDIVING · STEER WITH W A S D · LOOK DOWN TO DIVE · SPACE OPENS THE GLIDER';
-const GLIDE_BANNER = 'STEER WITH W A S D · YOU CAN LAND ON ROOFS TOO';
-const GLIDE_HIGH_BANNER = 'STEER WITH W A S D · SPACE: BACK TO SKYDIVING';
+const skydiveBanner = () => `SKYDIVING · STEER WITH ${keyName('move')} · LOOK DOWN TO DIVE · ${keyName('jump')} OPENS THE GLIDER`;
+const glideBanner = () => `STEER WITH ${keyName('move')} · ${canCloseGlider() ? `${keyName('jump')}: BACK TO SKYDIVING` : 'YOU CAN LAND ON ROOFS TOO'}`;
 
 /** Skydiving: open the glider (Space, or by itself close to the ground). */
 function deployGlider(auto) {
@@ -54,7 +54,7 @@ function deployGlider(auto) {
   player.gliderTime = 0;
   playerGlider.visible = true;
   playerGlider.rotation.z = 0;
-  setText(ui['landed-banner'], canCloseGlider() ? GLIDE_HIGH_BANNER : GLIDE_BANNER);
+  setText(ui['landed-banner'], glideBanner());
   updatePhase('GLIDE TO THE ISLAND', 'Steer toward a landing spot');
   showToast(auto ? 'GLIDER DEPLOYED AUTOMATICALLY' : 'GLIDER DEPLOYED');
   if (!playSample('glider', { volume: 0.65 })) playTone(520, 0.08, 0.08, 'triangle');
@@ -67,7 +67,7 @@ function closeGlider() {
   player.skydiveTime = 0; // (the same half second as after the bus before Space can open it again)
   playerGlider.visible = false;
   playerGlider.rotation.z = 0;
-  setText(ui['landed-banner'], SKYDIVE_BANNER);
+  setText(ui['landed-banner'], skydiveBanner());
   updatePhase('SKYDIVE TO THE ISLAND', 'The glider opens by itself near the ground');
   showToast('SKYDIVING');
   playTone(380, 0.08, 0.08, 'triangle');
@@ -90,10 +90,10 @@ function updatePlayer(dt) {
     return;
   }
   move.set(0, 0, 0);
-  if (keys.has('KeyW')) move.z -= 1;
-  if (keys.has('KeyS')) move.z += 1;
-  if (keys.has('KeyA')) move.x -= 1;
-  if (keys.has('KeyD')) move.x += 1;
+  if (isDown('forward')) move.z -= 1;
+  if (isDown('back')) move.z += 1;
+  if (isDown('left')) move.x -= 1;
+  if (isDown('right')) move.x += 1;
   const facing = player.yaw + Math.PI;
 
   if (match.state === 'gliding') {
@@ -115,7 +115,7 @@ function updatePlayer(dt) {
       player.gliderTime = (player.gliderTime ?? 0) + dt;
       player.pos.y -= dt * GLIDER_FALL_SPEED;
       // the banner says whether Space can still fold the glider (setText skips unchanged text)
-      setText(ui['landed-banner'], canCloseGlider() ? GLIDE_HIGH_BANNER : GLIDE_BANNER);
+      setText(ui['landed-banner'], glideBanner());
     }
     resolveCollisions(player.pos, 0.75);
     clampToIsland(player.pos);
@@ -150,7 +150,7 @@ function updatePlayer(dt) {
   right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
   const direction = forward.multiplyScalar(-move.z).add(right.multiplyScalar(move.x));
   const wantsMove = direction.lengthSq() > 0;
-  const sprint = wantsMove && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+  const sprint = wantsMove && isDown('sprint');
   if (sprint && player.crouching) toggleCrouch(false); // sprinting stands you up
   if (sprint && player.using) cancelUse(); // so does breaking into a run while healing
   player.sprinting = sprint;
@@ -218,10 +218,10 @@ function updatePlayer(dt) {
     const stats = slotStats(item);
     const owned = stats.ammo && player.slots.find(s => s?.name === item.name);
     const verb = owned ? (stats.rank > slotStats(owned).rank ? 'UPGRADE' : 'TAKE AMMO') : full && player.active >= 0 ? 'SWAP FOR' : 'PICK UP';
-    setText(ui['interact-prompt'], `E  ${verb} ${stats.ammo ? stats.rarity.toUpperCase() + ' ' : ''}${item.name}${item.count > 1 ? ` ×${item.count}` : ''}`);
-  } else if (chest) setText(ui['interact-prompt'], 'E  OPEN SUPPLY CHEST');
+    setText(ui['interact-prompt'], `${keyName('interact')}  ${verb} ${stats.ammo ? stats.rarity.toUpperCase() + ' ' : ''}${item.name}${item.count > 1 ? ` ×${item.count}` : ''}`);
+  } else if (chest) setText(ui['interact-prompt'], `${keyName('interact')}  OPEN SUPPLY CHEST`);
   const weaponInfo = player.stats;
   setStyle(ui['reload-bar'], 'width', player.reloading && weaponInfo.reload ? `${(clamp((match.time - player.reloadStart) / (player.reloadEnd - player.reloadStart), 0, 1) * 100).toFixed(1)}%` : '0%');
 }
 
-export { toggleCrouch, jump, deployGlider, closeGlider, updatePlayer };
+export { skydiveBanner, toggleCrouch, jump, deployGlider, closeGlider, updatePlayer };

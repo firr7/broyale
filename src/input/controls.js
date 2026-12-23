@@ -1,6 +1,7 @@
 import { $ } from '../ui/query.js';
 import { camera, renderPixelRatio, renderer, settings } from '../engine/scene.js';
-import { keys, input } from './state.js';
+import { keys, input, isDown, press, release } from './state.js';
+import { actionFor, onBindingsChange } from './bindings.js';
 import { landEdge } from '../world/terrain.js';
 import { BUILD_KINDS } from '../config/building.js';
 import { clamp } from '../core/math.js';
@@ -9,7 +10,7 @@ import { matchIsland } from '../match/storm.js';
 import { player } from '../match/player.js';
 import { match, markers, pitchMin, pitchMax } from '../match/session.js';
 import { ui, FULL_MAP } from '../ui/dom.js';
-import { tryLock, showToast } from '../ui/hud.js';
+import { tryLock, showToast, syncHud } from '../ui/hud.js';
 import { beginDrop } from '../match/drop.js';
 import { startMatch } from '../match/lifecycle.js';
 import { toMenu } from '../match/menu.js';
@@ -22,7 +23,7 @@ import { tryShoot } from '../combat/weapons.js';
 import { toggleCrouch, jump } from '../gameplay/movement.js';
 import { fullView, addMarker, removeMarker, clearMarkers, setMapOpen } from '../ui/map.js';
 import { squad, joinStatus } from '../network/session.js';
-import { inMatch, showPausePage, setPauseOpen, hintsOpen, setHintsOpen } from '../ui/options.js';
+import { inMatch, settingsBack, setPauseOpen, hintsOpen, setHintsOpen } from '../ui/options.js';
 
 /* =====================================================================
    Input
@@ -78,18 +79,57 @@ window.addEventListener('beforeunload', (event) => {
 });
 /* ---- game menu (Esc): Resume / Options / Exit game. The match does NOT pause: it is online, and the storm keeps moving. ---- */
 
-renderer.domElement.addEventListener('mousedown', (event) => {
-  initAudio();
-  input.dragging = true;
-  if (event.button === 0) { input.fireHeld = true; if (match.state === 'ground') tryShoot(); }
-  if (event.button === 2) input.aimHeld = true;
+/* ---- actions: the same for keys and mouse buttons (which one does what: input/bindings.js) ---- */
+const slotOf = (action) => (/^slot[1-5]$/.test(action) ? Number(action[4]) - 1 : -1);
+function startAction(action) {
+  const covered = input.mapOpen || inventory.open;
+  const slot = slotOf(action);
+  if (edit.b && (action === 'pickaxe' || slot >= 0 || BUILD_KINDS.includes(action))) closeEdit(); // another tool: edit dropped
+  if (slot >= 0) { if (!input.mapOpen) selectSlot(slot); return; }
+  if (BUILD_KINDS.includes(action)) { if (!covered) setBuildMode(action); return; }
+  switch (action) {
+    case 'fire':
+      if (covered) break;
+      initAudio();
+      input.fireHeld = true;
+      if (match.state === 'ground') tryShoot();
+      break;
+    case 'aim': if (!covered) input.aimHeld = true; break;
+    case 'jump': if (match.state === 'bus') beginDrop(false); else if (match.state === 'ground' || match.state === 'gliding') jump(); break;
+    case 'interact': if (!inventory.open) interact(); break;
+    case 'reload': startReload(); break;
+    case 'edit': if (!covered) { if (edit.b) confirmEdit(); else startEdit(); } break; // (like Fortnite)
+    case 'pickaxe': if (!input.mapOpen) selectSlot(-1); break;
+    case 'crouch': toggleCrouch(); break;
+    case 'inventory': if (match.state === 'ground' || match.state === 'gliding') setInventoryOpen(!inventory.open); break;
+    case 'map': setMapOpen(!input.mapOpen); break;
+    case 'hints': setHintsOpen(!hintsOpen); break;
+    default: break; // moving and sprinting: read every frame with isDown()
+  }
+}
+function endAction(code) {
+  release(code);
+  const action = actionFor(code);
+  if (action === 'fire' && !isDown('fire')) input.fireHeld = false;
+  if (action === 'aim' && !isDown('aim')) input.aimHeld = false;
+}
+onBindingsChange(() => { if (inMatch()) syncHud(); }); // (the weapon line names some keys)
+
+document.addEventListener('mousedown', (event) => {
+  const onGame = event.target === renderer.domElement;
+  // over the map or the inventory the left and right buttons work the panel; the others can still close it
+  if (!onGame && !(inMatch() && (input.mapOpen || inventory.open) && event.button !== 0 && event.button !== 2)) return;
+  if (event.button === 1 || event.button > 2) event.preventDefault(); // no autoscroll, no "back"
+  if (onGame) { initAudio(); input.dragging = true; }
+  if (!inMatch() || input.pauseOpen) return;
+  press(`Mouse${event.button}`);
+  startAction(actionFor(`Mouse${event.button}`));
 });
 document.addEventListener('mouseup', (event) => {
+  if (event.button > 2 && inMatch()) event.preventDefault(); // the side buttons would go back a page
   input.dragging = false;
-  if (event.button === 0) input.fireHeld = false;
-  if (event.button === 2) input.aimHeld = false;
+  endAction(`Mouse${event.button}`);
 });
-const BUILD_KEYS = { KeyQ: 'wall', KeyZ: 'floor', KeyX: 'ramp' };
 const MODIFIER_KEYS = ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight'];
 document.addEventListener('keydown', (event) => {
   if (event.target && event.target.type === 'range' && event.code !== 'Escape') return; // option sliders
@@ -98,52 +138,37 @@ document.addEventListener('keydown', (event) => {
   // swallow Ctrl+S (save), Ctrl+D (bookmark), Ctrl+F, Alt+D… (Ctrl+W/T/N can only be blocked in full screen)
   if (match.state !== 'menu' && match.state !== 'result' && (event.ctrlKey || event.metaKey || event.altKey) && !MODIFIER_KEYS.includes(event.code)) event.preventDefault();
   if (match.state !== 'menu' && match.state !== 'result' && ['F1', 'F3', 'F6', 'F7'].includes(event.code)) event.preventDefault();
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
-  if (event.code === 'Tab') {
-    // Tab opens the inventory (instead of moving the browser focus)
-    event.preventDefault();
-    if (!event.repeat && !input.pauseOpen && (match.state === 'ground' || match.state === 'gliding')) setInventoryOpen(!inventory.open);
-    return;
-  }
   if (event.code === 'Escape') {
     event.preventDefault();
     if (event.repeat) return;
+    if (settingsBack()) return; // a page of the settings: one step back
     if (edit.b) closeEdit(); // (leaves the build as it was)
     else if (inventory.open) setInventoryOpen(false);
     else if (input.mapOpen) setMapOpen(false, false);
     else if (input.pauseOpen) {
       if (performance.now() - input.pauseOpenedAt < 300) return; // the same Esc that released the mouse
-      if (!$('#pause-opts').classList.contains('hidden')) showPausePage('main');
-      else setPauseOpen(false);
+      setPauseOpen(false);
     } else if (inMatch()) setPauseOpen(true);
     return;
   }
-  if (input.pauseOpen) return; // the match keeps running, but your character takes no input while the menu is open
-  if (event.code === 'KeyT' && !event.repeat && inMatch()) { setHintsOpen(!hintsOpen); return; }
-  keys.add(event.code);
+  if (input.pauseOpen || !inMatch()) return; // the match keeps running, but your character takes no input while the menu is open
+  // a key of the game never does its browser job too (Tab: focus, Space: page down…)
+  const action = actionFor(event.code);
+  if (action || ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
   if (event.repeat) return;
-  if (event.code === 'Space' && match.state === 'bus') beginDrop(false);
-  if (event.code === 'Space' && (match.state === 'ground' || match.state === 'gliding')) jump();
-  if (event.code === 'KeyE' && !inventory.open) interact();
-  if (event.code === 'KeyR') startReload();
-  if (event.code === 'KeyG' && !input.mapOpen && !inventory.open) { if (edit.b) confirmEdit(); else startEdit(); } // edit (like Fortnite)
-  if (edit.b && (event.code === 'KeyF' || BUILD_KEYS[event.code] || /^Digit[1-5]$/.test(event.code))) closeEdit(); // another tool: edit dropped
-  if (event.code === 'KeyF' && !input.mapOpen) selectSlot(-1);
-  if (!input.mapOpen && !inventory.open && BUILD_KEYS[event.code]) setBuildMode(BUILD_KEYS[event.code]);
-  if (/^Digit[1-5]$/.test(event.code) && !input.mapOpen) selectSlot(Number(event.code.slice(5)) - 1);
-  if (event.code === 'ControlLeft' || event.code === 'ControlRight' || event.code === 'KeyC') toggleCrouch();
-  if (event.code === 'KeyM') setMapOpen(!input.mapOpen);
+  press(event.code);
+  startAction(action);
 });
-document.addEventListener('keyup', (event) => keys.delete(event.code));
+document.addEventListener('keyup', (event) => endAction(event.code));
 window.addEventListener('blur', () => { keys.clear(); input.fireHeld = false; input.aimHeld = false; input.dragging = false; });
 
 ui['touch-controls'].querySelectorAll('[data-key]').forEach((button) => {
-  const code = `Key${button.dataset.key.toUpperCase()}`;
+  const code = `touch:${{ w: 'forward', a: 'left', s: 'back', d: 'right' }[button.dataset.key]}`;
   button.addEventListener('pointerdown', (event) => { event.preventDefault(); keys.add(code); button.setPointerCapture(event.pointerId); });
-  const release = () => keys.delete(code);
-  button.addEventListener('pointerup', release);
-  button.addEventListener('pointercancel', release);
-  button.addEventListener('lostpointercapture', release);
+  const letGo = () => keys.delete(code);
+  button.addEventListener('pointerup', letGo);
+  button.addEventListener('pointercancel', letGo);
+  button.addEventListener('lostpointercapture', letGo);
 });
 $('#touch-fire').addEventListener('pointerdown', (event) => { event.preventDefault(); initAudio(); input.fireHeld = true; tryShoot(); });
 for (const type of ['pointerup', 'pointercancel', 'pointerleave']) $('#touch-fire').addEventListener(type, () => { input.fireHeld = false; });

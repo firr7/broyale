@@ -6,6 +6,7 @@ import { matchIsland } from '../match/storm.js';
 import { match } from '../match/session.js';
 import { tryLock, showToast } from './hud.js';
 import { inventory } from './inventory.js';
+import { openKeys, stopListening } from './keybinds.js';
 import { setInventoryOpen } from '../gameplay/inventory.js';
 import { setMapOpen } from './map.js';
 import { net } from '../network/session.js';
@@ -14,9 +15,39 @@ const inMatch = () => match.state === 'bus' || match.state === 'gliding' || matc
 function showPausePage(page) {
   $('#pause-main').classList.toggle('hidden', page !== 'main');
   $('#pause-opts').classList.toggle('hidden', page !== 'options');
-  $('#pause-title').textContent = page === 'options' ? 'OPTIONS' : 'GAME MENU';
+  $('#pause-keys').classList.toggle('hidden', page !== 'keys');
+  $('#pause-menu').classList.toggle('keys', page === 'keys');
+  $('#pause-title').textContent = { options: lobbySettings ? 'SETTINGS' : 'OPTIONS', keys: 'KEY BINDINGS' }[page] || 'GAME MENU';
+  stopListening();
+  if (page === 'keys') openKeys();
   disarmExit();
   if (page === 'options') syncOptions();
+}
+/* The lobby opens the same options, on the same panel, without the game menu before them. */
+let lobbySettings = false;
+function setLobbySettings(open) {
+  if (open === lobbySettings || (open && match.state !== 'menu')) return;
+  lobbySettings = open;
+  $('#pause-menu').classList.toggle('lobby', open);
+  $('#pause-menu').classList.toggle('hidden', !open);
+  $('#menu').inert = open;
+  if (open) {
+    $('#pause-eyebrow').textContent = 'LOBBY';
+    showPausePage('options');
+    $('#opts-back').focus({ preventScroll: true });
+  } else {
+    stopListening();
+    if (match.state === 'menu') $('#settings-button').focus({ preventScroll: true });
+  }
+}
+/** Esc and BACK: keys → options → game menu (or the lobby). False when no page of the settings is open. */
+function settingsBack() {
+  if (!input.pauseOpen && !lobbySettings) return false;
+  if (!$('#pause-keys').classList.contains('hidden')) showPausePage('options');
+  else if (lobbySettings) setLobbySettings(false);
+  else if (!$('#pause-opts').classList.contains('hidden')) showPausePage('main');
+  else return false;
+  return true;
 }
 function setPauseOpen(open) {
   if (open && !inMatch()) return;
@@ -36,11 +67,13 @@ function setPauseOpen(open) {
     $('#pause-main .debug-entry').hidden = net.online || match.state === 'spectate';
     showPausePage('main');
     document.exitPointerLock?.();
-  } else tryLock();
+  } else { stopListening(); tryLock(); }
 }
 /** Hide the menu without grabbing the mouse again (match over, back to the lobby). */
 function closePause() {
   $('#debug-panel').close();
+  setLobbySettings(false);
+  stopListening();
   input.pauseOpen = false;
   $('#pause-menu').classList.add('hidden');
   disarmExit();
@@ -53,10 +86,13 @@ function disarmExit() {
 }
 $('#pause-resume').addEventListener('click', () => setPauseOpen(false));
 $('#pause-options').addEventListener('click', () => showPausePage('options'));
-$('#opts-back').addEventListener('click', () => showPausePage('main'));
+$('#opts-back').addEventListener('click', settingsBack);
+$('#keys-back').addEventListener('click', settingsBack);
+$('#opt-keys').addEventListener('click', () => showPausePage('keys'));
+$('#settings-button').addEventListener('click', () => setLobbySettings(true));
 
 $('#pause-button').addEventListener('click', () => setPauseOpen(!input.pauseOpen));
-$('#pause-menu').addEventListener('pointerdown', (event) => { if (event.target.id === 'pause-menu') setPauseOpen(false); });
+$('#pause-menu').addEventListener('pointerdown', (event) => { if (event.target.id !== 'pause-menu') return; if (lobbySettings) setLobbySettings(false); else setPauseOpen(false); });
 
 // options
 const optionInputs = [['sens', 'opt-sens', (v) => `${v.toFixed(2)}×`], ['aimSens', 'opt-aim', (v) => `${v.toFixed(2)}×`], ['fov', 'opt-fov', (v) => `${Math.round(v)}°`], ['volume', 'opt-vol', (v) => `${Math.round(v * 100)}%`]];
@@ -127,4 +163,4 @@ document.addEventListener('fullscreenchange', () => {
 });
 document.getElementById('fullscreen-button').addEventListener('click', toggleFullscreen);
 
-export { inMatch, showPausePage, setPauseOpen, closePause, hintsOpen, setHintsOpen };
+export { inMatch, showPausePage, settingsBack, setPauseOpen, closePause, hintsOpen, setHintsOpen };

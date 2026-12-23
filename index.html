@@ -18,6 +18,7 @@
         <div class="logo"><span>SKY</span>FALL</div>
         <nav class="lobby-tabs"><span class="tab active">PLAY</span></nav>
         <div class="lobby-info" id="lobby-info"><b>30</b> PLAYERS <i></i> <b>12</b> LOCATIONS</div>
+        <button id="settings-button" class="lobby-settings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10 2h4l.6 2.7 1.9.8 2.3-1.5 2.9 2.9-1.6 2.3.8 1.9 2.7.6v4l-2.7.6-.8 1.9 1.6 2.3-2.9 2.9-2.3-1.6-1.9.8L14 24h-4l-.6-2.4-1.9-.8-2.3 1.6-2.9-2.9 1.6-2.3-.8-1.9L.4 14.700v-3.400l2.700-.7.8-1.900-1.600-2.300 2.900-2.900 2.300 1.500 1.900-.8ZM12 8.700a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/></svg><span>SETTINGS</span></button>
         <div class="debug-entry">
           <input type="text" aria-label="Menu code" placeholder="DEV CODE" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16" />
           <button type="button" hidden>›_ DEBUG</button>
@@ -83,11 +84,11 @@
         <div id="squad-hud" class="squad-hud hidden"></div>
       </div>
       <div class="top-right">
-        <button type="button" class="mini-map" aria-label="Open map" aria-keyshortcuts="M" aria-controls="map-overlay">
+        <button type="button" class="mini-map" aria-label="Open map" aria-controls="map-overlay">
           <canvas id="map-canvas" width="300" height="300"></canvas>
           <span class="map-key" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 23C9 19 3.5 13 3.5 9a8.5 8.5 0 1 1 17 0C20.5 13 15 19 12 23ZM12 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/></svg>
-            <kbd>M</kbd>
+            <kbd data-bind="map" data-short></kbd>
           </span>
         </button>
         <div class="hud-stats">
@@ -108,7 +109,7 @@
           <span>STORM CLOSES IN</span><b id="storm-seconds"></b>
         </div>
       </div>
-      <div id="bus-banner" class="bus-banner"><span class="bus-symbol">✈</span><span><b>THE BUS IS MOVING</b><small id="bus-sub">Doors open over the island</small></span><button id="drop-button" type="button">JUMP <span>SPACE</span></button></div>
+      <div id="bus-banner" class="bus-banner"><span class="bus-symbol">✈</span><span><b>THE BUS IS MOVING</b><small id="bus-sub">Doors open over the island</small></span><button id="drop-button" type="button">JUMP <span data-bind="jump"></span></button></div>
       <div id="landed-banner" class="landed-banner hidden">STEER WITH W A S D · YOU CAN LAND ON ROOFS TOO <span>↓</span></div>
       <div id="crosshair" class="crosshair hidden" data-mode="melee">
         <div class="ch-gun"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
@@ -127,41 +128,41 @@
         <div id="interact-prompt" class="interact-prompt hidden">E &nbsp; OPEN CHEST</div>
         <div class="build-row">
           <div id="build-bar" class="build-bar">
-            <button data-build="wall" type="button" title="Wall (Q)"><kbd>Q</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="22" height="20" rx="1.5"/><path d="M5 16h22M16 6v20"/></svg><span>WALL</span></button>
-            <button data-build="floor" type="button" title="Floor (Z)"><kbd>Z</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 22 11 12h18l-8 10Z"/><path d="M7 17h18M16 12l-4 10"/></svg><span>FLOOR</span></button>
-            <button data-build="ramp" type="button" title="Ramp (X)"><kbd>X</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26h24V7Z"/><path d="M11 26v-5M17 26v-10M23 26v-15"/></svg><span>RAMP</span></button>
+            <button data-build="wall" type="button" data-key="wall" data-bind-title="Wall"><kbd data-bind="wall" data-short></kbd><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="22" height="20" rx="1.5"/><path d="M5 16h22M16 6v20"/></svg><span>WALL</span></button>
+            <button data-build="floor" type="button" data-key="floor" data-bind-title="Floor"><kbd data-bind="floor" data-short></kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 22 11 12h18l-8 10Z"/><path d="M7 17h18M16 12l-4 10"/></svg><span>FLOOR</span></button>
+            <button data-build="ramp" type="button" data-key="ramp" data-bind-title="Ramp"><kbd data-bind="ramp" data-short></kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26h24V7Z"/><path d="M11 26v-5M17 26v-10M23 26v-15"/></svg><span>RAMP</span></button>
           </div>
           <div class="mats" title="Materials: break things with the pickaxe, 10 per build"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11 16 5l12 6-12 6Z"/><path d="M4 11v10l12 6 12-6V11M16 17v10"/></svg><b id="mats-count">0</b></div>
         </div>
         <div class="ammo-readout"><span class="weapon-emoji" id="weapon-glyph">⛏</span><b id="weapon-name">PICKAXE</b><small id="ammo-count">MELEE</small><span id="crouch-tag" class="crouch-tag hidden">CROUCHED</span><div class="reload-track"><i id="reload-bar"></i></div></div>
         <div id="hotbar" class="hotbar">
-          <button class="slot pickaxe-slot active" data-slot="-1" type="button" aria-label="Pickaxe"><kbd>F</kbd><span class="glyph">⛏</span></button>
+          <button class="slot pickaxe-slot active" data-slot="-1" type="button" aria-label="Pickaxe"><kbd data-bind="pickaxe" data-short></kbd><span class="glyph">⛏</span></button>
           <span class="hotbar-gap"></span>
-          <button class="slot empty" data-slot="0" type="button" aria-label="Weapon slot 1"><kbd>1</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="1" type="button" aria-label="Weapon slot 2"><kbd>2</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="2" type="button" aria-label="Weapon slot 3"><kbd>3</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="3" type="button" aria-label="Weapon slot 4"><kbd>4</kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="4" type="button" aria-label="Weapon slot 5"><kbd>5</kbd><span class="glyph"></span><small></small></button>
+          <button class="slot empty" data-slot="0" type="button" aria-label="Weapon slot 1"><kbd data-bind="slot1" data-short></kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="1" type="button" aria-label="Weapon slot 2"><kbd data-bind="slot2" data-short></kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="2" type="button" aria-label="Weapon slot 3"><kbd data-bind="slot3" data-short></kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="3" type="button" aria-label="Weapon slot 4"><kbd data-bind="slot4" data-short></kbd><span class="glyph"></span><small></small></button><button class="slot empty" data-slot="4" type="button" aria-label="Weapon slot 5"><kbd data-bind="slot5" data-short></kbd><span class="glyph"></span><small></small></button>
         </div>
       </div>
       <div class="bottom-right">
         <div id="control-hint" class="control-hint hidden">
-          <div class="ch-head"><b>CONTROLS</b><span><kbd>T</kbd> HIDE</span></div>
+          <div class="ch-head"><b>CONTROLS</b><span><kbd data-bind="hints"></kbd> HIDE</span></div>
           <ul>
-            <li><kbd>WASD</kbd> MOVE / STEER GLIDER</li>
-            <li><kbd>SHIFT</kbd> SPRINT</li>
-            <li><kbd>SPACE</kbd> JUMP · DROP FROM BUS · OPEN / FOLD GLIDER</li>
-            <li><kbd>CTRL</kbd> <kbd>C</kbd> CROUCH</li>
-            <li><kbd>CLICK</kbd> FIRE · USE ITEM</li>
-            <li><kbd>RMB</kbd> AIM DOWN SIGHTS</li>
-            <li><kbd>R</kbd> RELOAD</li>
-            <li><kbd>E</kbd> PICK UP · OPEN CHEST</li>
-            <li><kbd>F</kbd> PICKAXE · BREAK THINGS FOR MATERIALS</li>
-            <li><kbd>Q</kbd> <kbd>Z</kbd> <kbd>X</kbd> BUILD WALL · FLOOR · RAMP</li>
-            <li><kbd>G</kbd> EDIT A BUILD (CLICK TILES, <kbd>G</kbd> AGAIN)</li>
-            <li><kbd>1-5</kbd> <kbd>WHEEL</kbd> SLOTS</li>
-            <li><kbd>TAB</kbd> INVENTORY</li>
-            <li><kbd>M</kbd> MAP</li>
+            <li><kbd data-bind="move" data-short></kbd> MOVE / STEER GLIDER</li>
+            <li><kbd data-bind="sprint"></kbd> SPRINT</li>
+            <li><kbd data-bind="jump"></kbd> JUMP · DROP FROM BUS · OPEN / FOLD GLIDER</li>
+            <li><kbd data-bind="crouch"></kbd> <kbd data-bind="crouch" data-nth="1"></kbd> CROUCH</li>
+            <li><kbd data-bind="fire"></kbd> FIRE · USE ITEM</li>
+            <li><kbd data-bind="aim" data-short></kbd> AIM DOWN SIGHTS</li>
+            <li><kbd data-bind="reload"></kbd> RELOAD</li>
+            <li><kbd data-bind="interact"></kbd> PICK UP · OPEN CHEST</li>
+            <li><kbd data-bind="pickaxe"></kbd> PICKAXE · BREAK THINGS FOR MATERIALS</li>
+            <li><kbd data-bind="wall"></kbd> <kbd data-bind="floor"></kbd> <kbd data-bind="ramp"></kbd> BUILD WALL · FLOOR · RAMP</li>
+            <li><kbd data-bind="edit"></kbd> EDIT A BUILD (CLICK TILES, <kbd data-bind="edit"></kbd> AGAIN)</li>
+            <li><kbd data-bind="slots" data-short></kbd> <kbd>WHEEL</kbd> SLOTS</li>
+            <li><kbd data-bind="inventory"></kbd> INVENTORY</li>
+            <li><kbd data-bind="map"></kbd> MAP</li>
             <li><kbd>ESC</kbd> GAME MENU</li>
           </ul>
         </div>
-        <button id="controls-toggle" type="button" title="Show or hide the controls (T)"><kbd>T</kbd> CONTROLS</button>
+        <button id="controls-toggle" type="button" data-key="hints" data-bind-title="Show or hide the controls"><kbd data-bind="hints"></kbd> CONTROLS</button>
         <button id="pause-button" type="button" title="Game menu (Esc)"><kbd>ESC</kbd> <span class="pb-icon">☰</span> MENU</button>
       </div>
       <div id="waypoints" class="waypoints"></div>
@@ -170,7 +171,7 @@
       <div id="map-overlay" class="map-overlay hidden">
         <div class="map-panel">
           <div class="map-head">
-            <span><b id="map-title">VERDANT REACH</b> &nbsp; CLICK TO PLACE YOUR MARKER · CLICK IT AGAIN TO REMOVE IT · M TO CLOSE</span>
+            <span><b id="map-title">VERDANT REACH</b> &nbsp; CLICK TO PLACE YOUR MARKER · CLICK IT AGAIN TO REMOVE IT · <span data-bind="map"></span> TO CLOSE</span>
             <span class="map-actions"><button id="map-clear" type="button">REMOVE MARKER</button><button id="map-close" type="button">✕</button></span>
           </div>
           <div class="storm-strip">
@@ -183,7 +184,7 @@
       </div>
       <div id="inventory" class="inventory hidden">
         <div class="inv-panel">
-          <div class="inv-head"><b>INVENTORY</b><span>DRAG AN ITEM ONTO ANOTHER SLOT TO MOVE IT · DRAG IT OUT TO DROP IT · TAB TO CLOSE</span><button id="inv-close" type="button" aria-label="Close inventory">✕</button></div>
+          <div class="inv-head"><b>INVENTORY</b><span>DRAG AN ITEM ONTO ANOTHER SLOT TO MOVE IT · DRAG IT OUT TO DROP IT · <span data-bind="inventory"></span> TO CLOSE</span><button id="inv-close" type="button" aria-label="Close inventory">✕</button></div>
           <div id="inv-slots" class="inv-slots"></div>
           <div class="inv-bottom">
             <div id="inv-detail" class="inv-detail"></div>
@@ -246,6 +247,7 @@
           <label class="opt"><span>AIM SENSITIVITY</span><input id="opt-aim" type="range" min="0.2" max="1.5" step="0.05" /><output id="opt-aim-v"></output></label>
           <label class="opt"><span>FIELD OF VIEW</span><input id="opt-fov" type="range" min="55" max="90" step="1" /><output id="opt-fov-v"></output></label>
           <label class="opt"><span>VOLUME</span><input id="opt-vol" type="range" min="0" max="1" step="0.05" /><output id="opt-vol-v"></output></label>
+          <div class="opt"><span>KEY BINDINGS</span><button id="opt-keys" class="opt-toggle" type="button">CHANGE ›</button></div>
           <div class="opt"><span>INVERT LOOK (Y)</span><button id="opt-invert" class="opt-toggle" type="button">OFF</button></div>
           <div class="opt"><span>SHOW CONTROLS AT START</span><button id="opt-hints" class="opt-toggle" type="button">OFF</button></div>
           <div class="opt"><span>GRAPHICS</span><button id="opt-gfx" class="opt-toggle" type="button" title="Lower it if the game stutters: BALANCED and FAST draw fewer pixels">HIGH</button></div>
@@ -255,7 +257,15 @@
             <button id="opts-reset" class="pause-btn small" type="button">RESET</button>
           </div>
         </div>
-        <p class="pause-foot"><kbd>ESC</kbd> RESUME</p>
+        <div id="pause-keys" class="pause-keys hidden">
+          <p id="keys-note" class="keys-note" role="status"></p>
+          <div id="keys-list" class="keys-list"></div>
+          <div class="pause-row">
+            <button id="keys-back" class="pause-btn primary small" type="button">‹ BACK</button>
+            <button id="keys-reset" class="pause-btn small" type="button">DEFAULT KEYS</button>
+          </div>
+        </div>
+        <p class="pause-foot"><kbd>ESC</kbd> <span class="foot-match">RESUME</span><span class="foot-lobby">BACK</span></p>
       </div>
     </div>
     <div id="result-screen" class="result-screen hidden">

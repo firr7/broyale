@@ -1,3 +1,4 @@
+import { keyName } from '../input/bindings.js';
 import { slotStats } from '../config/arsenal.js';
 import { WEAPONS, AMMO_NAMES } from '../config/items.js';
 import { player } from '../match/player.js';
@@ -35,7 +36,8 @@ function renderInventory() {
     el.dataset.i = String(i);
     if (info) el.dataset.rarity = info.rarity;
     const qty = !info || info.melee ? '' : info.consumable ? `×${item.count}` : `${item.ammo}/${info.mag}`;
-    el.innerHTML = `<kbd>${i < 0 ? 'F' : i + 1}</kbd><span class="glyph">${itemIcon(info)}</span><span class="name">${item ? item.name : 'EMPTY'}</span><span class="qty">${qty}</span>`;
+    el.innerHTML = `<kbd></kbd><span class="glyph">${itemIcon(info)}</span><span class="name">${item ? item.name : 'EMPTY'}</span><span class="qty">${qty}</span>`;
+    el.firstChild.textContent = keyName(i < 0 ? 'pickaxe' : `slot${i + 1}`, { short: true }); // (as text: a key can be "<")
     invSlotsEl.appendChild(el);
   }
   const item = inventory.selected < 0 ? { name: 'PICKAXE' } : player.slots[inventory.selected];

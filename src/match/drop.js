@@ -10,6 +10,7 @@ import { player } from './player.js';
 import { match, busRoute } from './session.js';
 import { ui, setText } from '../ui/dom.js';
 import { showToast, updatePhase } from '../ui/hud.js';
+import { skydiveBanner } from '../gameplay/movement.js';
 import { dropBot } from '../ai/squad.js';
 import { followBus } from '../network/protocol.js';
 import { isClient } from '../network/session.js';
@@ -81,7 +82,7 @@ function beginDrop(auto = false) {
   resetRig(playerMesh, player.pos.x, player.pos.z, player.yaw + Math.PI);
   ui['bus-banner'].classList.add('hidden');
   ui['landed-banner'].classList.remove('hidden');
-  setText(ui['landed-banner'], 'SKYDIVING · STEER WITH W A S D · LOOK DOWN TO DIVE · SPACE OPENS THE GLIDER');
+  setText(ui['landed-banner'], skydiveBanner());
   updatePhase('SKYDIVE TO THE ISLAND', 'The glider opens by itself near the ground');
   showToast('SKYDIVING');
   if (!isClient()) bots.forEach((bot) => { if (bot.mate) dropBot(bot); });
