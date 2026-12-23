@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, graphicsLevel, renderer, sun, clock } from './scene.js';
 import { keys, input } from '../input/state.js';
+import { actionFor } from '../input/bindings.js';
 import { updateCollapses } from '../building/destruction.js';
 import { shadowsWanted } from '../building/shadows.js';
 import { animatedProps } from '../world/landmarks.js';
@@ -66,8 +67,10 @@ function frame(render) {
     updateHouseInterior(dt);
     updateDrops(dt);
     if (!input.mapOpen) {
-      const lookX = (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0);
-      const lookY = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
+      // the arrows look around, unless you bound them to something else
+      const arrow = (code) => (keys.has(code) && !actionFor(code) ? 1 : 0);
+      const lookX = arrow('ArrowLeft') - arrow('ArrowRight');
+      const lookY = arrow('ArrowUp') - arrow('ArrowDown');
       if (lookX || lookY) {
         player.yaw += lookX * 2 * dt;
         player.pitch = clamp(player.pitch + lookY * 1.3 * dt, pitchMin(), pitchMax());

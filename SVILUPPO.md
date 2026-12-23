@@ -27,6 +27,7 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Materiali, costi e resistenza | `config/building.js` | `building/controls.js`, `building/structures.js`, `building/destruction.js` |
 | Tempesta e dimensione della lobby | `config/storm.js`, `config/modes.js` | `match/storm.js`, `match/lifecycle.js` |
 | Movimento e visuale | `gameplay/movement.js`, `graphics/camera.js` | `physics/movement.js`, `input/controls.js` |
+| Tasti e impostazioni | `input/bindings.js` | `input/controls.js` (`startAction`), `input/state.js` (`isDown`), `ui/keybinds.js`, `ui/options.js` |
 | Bus, paracadutismo e deltaplano | `match/drop.js`, `gameplay/movement.js` | `match/storm.js` (altezza del bus), `ai/squad.js`, `ai/update.js`, `character/avatar.js` (posa) |
 | Piccone a due mani | `config/pickaxe.js`, `character/pickaxe.js` | `graphics/weapons.js`, `character/avatar.js`, `character/skin.js` |
 | Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js` |
@@ -73,6 +74,7 @@ Per lavori paralleli, condividi la stessa copia aggiornata con chi sviluppa il g
 
 - **Cambiare il costo di un muro insieme agli altri pezzi.** Modifica `BUILD_COST` in `config/building.js`. Lo stesso valore alimenta anteprima, consumo, bot e convalida dell’host. Il test nel browser prende il costo dalla configurazione.
 - **Aggiungere un’arma.** Inseriscila in fondo a `WEAPONS` mantenendo stabili gli indici esistenti. Definisci le statistiche per i bot, aggiorna le probabilità in `config/loot.js` e verifica il modello, l’icona in `icons.js` e il suono in `engine/audio.js`. Le probabilità di ogni tabella devono sommare a 1.
+- **Aggiungere un comando.** Inserisci l’azione in `ACTIONS` di `input/bindings.js` con un tasto predefinito libero, poi gestiscila in `startAction` di `input/controls.js` o leggila con `isDown('azione')`. La pagina dei tasti si aggiorna da sola. Nei testi usa `keyName('azione')` o `<kbd data-bind="azione">`, mai la lettera fissa. `npm run test:browser` prova anche le impostazioni.
 - **Aggiungere una località.** Parti da una voce di `config/locations.js` e assegna coordinate, isola, tema e disposizione. Aggiungi i colori con lo stesso nome in `config/districts.js`. Verifica pendenze, collisioni, posizione dei forzieri e capacità delle mesh istanziate. La generazione usa semi fissi. Se cambiano gli identificativi della mappa o il formato dei messaggi, aggiorna `NET_VERSION` in `network/session.js` e prova due client della stessa versione.
 
 ## Stato condiviso

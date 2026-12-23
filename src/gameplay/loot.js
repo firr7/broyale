@@ -4,6 +4,7 @@ import { broadcast, sendHost } from '../network/transport.js';
 import { slotStats } from '../config/arsenal.js';
 import { findChest } from '../world/chestSearch.js';
 import * as THREE from 'three';
+import { keyName } from '../input/bindings.js';
 import { scene, camera } from '../engine/scene.js';
 import { islandAt } from '../world/terrain.js';
 import { groundAt } from '../world/ground.js';
@@ -256,7 +257,7 @@ function markChestOpened(chest) {
 
 function notifyChest() {
   playTone(660, 0.12, 0.1, 'triangle');
-  showToast('CHEST OPENED · PRESS E TO PICK UP');
+  showToast(`CHEST OPENED · PRESS ${keyName('interact')} TO PICK UP`);
   syncHud();
 }
 function openChest(chest, opener = null) {

@@ -8,6 +8,7 @@ import { bots } from '../match/actors.js';
 import { player, activeSlot } from '../match/player.js';
 import { match } from '../match/session.js';
 import { input } from '../input/state.js';
+import { keyName } from '../input/bindings.js';
 import { ui, hotbarSlots, setText, itemIcon, setHTML } from './dom.js';
 import { inventory, renderInventory } from './inventory.js';
 import { editName, gridSize } from '../building/patterns.js';
@@ -69,13 +70,13 @@ function syncHud() {
   setText(ui['shield-value'], String(Math.ceil(player.shield)));
   setText(ui['elimination-count'], String(player.eliminations));
   setText(ui['ammo-count'], weapon.melee ? 'MELEE'
-    : weapon.consumable ? (player.using ? `${weapon.label}…` : `×${activeSlot().count} · CLICK TO USE · ${weapon.kind === 'shield' ? `+${weapon.amount} SHIELD` : `+${weapon.amount} HP`}${weapon.cap < 100 ? ` (MAX ${weapon.cap})` : ''}`)
+    : weapon.consumable ? (player.using ? `${weapon.label}…` : `×${activeSlot().count} · ${keyName('fire')} TO USE · ${weapon.kind === 'shield' ? `+${weapon.amount} SHIELD` : `+${weapon.amount} HP`}${weapon.cap < 100 ? ` (MAX ${weapon.cap})` : ''}`)
       : player.reloading ? 'RELOADING…' : `${player.ammo} / ${player.reserve} ${AMMO_NAMES[weapon.ammo]}`);
   setText(ui['weapon-name'], edit.b ? `EDIT · ${edit.b.label}` : player.build ? `BUILD · ${BUILD_LABELS[player.build]}` : player.weapon);
   if (edit.b) {
     syncEditGuide();
-    setText(ui['ammo-count'], !matchMedia('(pointer: fine)').matches ? 'FIRE · OK' : 'G CONFIRM · RIGHT CLICK RESET');
-  } else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · CLICK TO PLACE`);
+    setText(ui['ammo-count'], !matchMedia('(pointer: fine)').matches ? 'FIRE · OK' : `${keyName('edit')} CONFIRM · ${keyName('aim')} RESET`);
+  } else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · ${keyName('fire')} TO PLACE`);
   setHTML(ui['weapon-glyph'], itemIcon(weapon));
   setText(ui['mats-count'], String(player.mats));
   ui['mats-count'].parentElement.classList.toggle('low', player.mats < BUILD_COST);
