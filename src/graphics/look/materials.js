@@ -62,7 +62,7 @@ const HAZE = /* glsl */`
   #ifdef LOOK_LITE
     outgoingLight = mix(outgoingLight, lookHaze(lookDir / max(lookDist, 0.001)), lookFog);
   #else
-    outgoingLight = mix(outgoingLight, lookSky(lookDir / max(lookDist, 0.001)), lookFog);
+    if (lookFog > 0.002) outgoingLight = mix(outgoingLight, lookSky(lookDir / lookDist), lookFog); // (closer than 40 m there's none to see)
   #endif
 #endif
 #include <opaque_fragment>

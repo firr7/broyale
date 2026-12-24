@@ -94,7 +94,7 @@ function steps(count) {
 /** Ask for all the shaders at once: many cards can build them side by side while the page stays alive. */
 async function compileShaders() {
   const before = renderer.getRenderTarget();
-  if (look.on && look.level !== 'fast') renderer.setRenderTarget(sceneTarget(renderer, look.samples));
+  if (look.on && look.level !== 'fast') renderer.setRenderTarget(sceneTarget(renderer, look));
   let done;
   try { done = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(before); }
   await Promise.race([done, new Promise((resolve) => { setTimeout(resolve, 15000); })]);

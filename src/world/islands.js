@@ -17,6 +17,9 @@ function makeIsland() {
   water.rotation.x = -Math.PI / 2;
   water.position.set(1300, -10.5, 150);
   water.receiveShadow = true;
+  // Drawing order: houses, trees and people, then the ground they hide, then the sea, then the sky. Every pixel of
+  // ground and sea is costly, and the sea lies under the whole island: drawn first, it was all painted for nothing.
+  water.renderOrder = 2;
   scene.add(water);
   buildLand(ISLANDS.main, 170, 460);
   buildLand(ISLANDS.arena, 64, 220);
@@ -72,6 +75,7 @@ function buildLand(isl, rings, segments) {
   const land = new THREE.Mesh(geometry, lookKind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'terrain'));
   landMeshes.set(isl.id, land);
   land.receiveShadow = true;
+  land.renderOrder = 1;
   scene.add(land);
 
   makeReef(isl, segments);
@@ -120,6 +124,7 @@ function makeReef(isl, segments) {
   const reef = new THREE.Mesh(reefGeometry(isl, segments),
     lookKind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.15 }), 'sea'));
   reef.receiveShadow = true;
+  reef.renderOrder = 2;
   scene.add(reef);
   // Basalt stacks beyond the playable beach. No global random draws.
   const groups = isl.id === 'main' ? 17 : 5;

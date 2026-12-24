@@ -40,7 +40,7 @@ const sky = new THREE.Mesh(
   }),
 );
 sky.frustumCulled = false;
-sky.renderOrder = 1; // after the solid things of the island: only the pixels left empty are painted
+sky.renderOrder = 3; // last of the solid things (see world/islands.js): only the pixels left empty are painted
 sky.visible = false;
 sky.matrixAutoUpdate = false;
 

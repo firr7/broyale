@@ -142,21 +142,23 @@ black.needsUpdate = true;
 const LEVELS = 5;
 let targets = null;
 const size = new THREE.Vector2(), sunAt = new THREE.Vector3();
-function makeTargets(w, h, samples) {
+function makeTargets(w, h, samples, wantsDepth) {
   if (targets) for (const t of targets.all) { t.depthTexture?.dispose(); t.dispose(); }
   const all = [];
   const make = (tw, th, extra = {}) => { const t = new THREE.WebGLRenderTarget(Math.max(1, tw), Math.max(1, th), { type: THREE.HalfFloatType, depthBuffer: false, ...extra }); all.push(t); return t; };
-  const depth = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-  const sceneT = make(w, h, { depthBuffer: true, depthTexture: depth, samples });
+  // the depth of every pixel is only read by the corner shade and the sun's rays: without them it isn't copied out each frame
+  const depth = wantsDepth ? new THREE.DepthTexture(w, h, THREE.UnsignedIntType) : null;
+  const sceneT = make(w, h, { depthBuffer: true, samples, ...(depth ? { depthTexture: depth } : { resolveDepthBuffer: false }) });
   const hw = w >> 1, hh = h >> 1;
   const bloom = Array.from({ length: LEVELS }, (_, i) => make(w >> (i + 1), h >> (i + 1)));
-  targets = { w, h, samples, all, scene: sceneT, depth, aoA: make(hw, hh), aoB: make(hw, hh), bloom, rays: make(w >> 2, h >> 2) };
+  targets = { w, h, samples, wantsDepth, all, scene: sceneT, depth, aoA: make(hw, hh), aoB: make(hw, hh), bloom, rays: make(w >> 2, h >> 2) };
 }
 
 /** The picture the scene is drawn into (made here if needed). */
-function sceneTarget(renderer, samples) {
+function sceneTarget(renderer, { samples, ao: shade, rays: beams }) {
   renderer.getDrawingBufferSize(size);
-  if (!targets || targets.w !== size.x || targets.h !== size.y || targets.samples !== samples) makeTargets(size.x, size.y, samples);
+  const wantsDepth = !!(shade || beams);
+  if (!targets || targets.w !== size.x || targets.h !== size.y || targets.samples !== samples || targets.wantsDepth !== wantsDepth) makeTargets(size.x, size.y, samples, wantsDepth);
   return targets.scene;
 }
 function run(renderer, material, target) {
@@ -167,7 +169,7 @@ function run(renderer, material, target) {
 
 /** Draw the scene with everything on top. `options`: { ao, bloom, rays, samples, exposure }. */
 function renderWithPost(renderer, scene, camera, options) {
-  sceneTarget(renderer, options.samples);
+  sceneTarget(renderer, options);
   const t = targets;
   renderer.info.autoReset = false; // (count the whole frame, not just the last pass)
   renderer.info.reset();
