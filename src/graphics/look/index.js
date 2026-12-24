@@ -208,7 +208,10 @@ const newFog = new THREE.Color().copy(shared.uHorizon.value).multiplyScalar(1);
 function apply() {
   const f = { ...LEVELS[look.level], ...look.off };
   Object.assign(look, f);
-  setLookShaders(look.on);
+  setLookShaders(look.on, look.level === 'fast');
+  // (sharper noise at a glance costs up to four times the reads: not on FAST)
+  const noise = shared.uNoise.value, sharp = look.level === 'fast' ? 1 : 4;
+  if (noise.anisotropy !== sharp) { noise.anisotropy = sharp; noise.needsUpdate = true; }
   sky.visible = look.on;
   scene.background = look.on ? null : oldBackground;
   scene.fog.color.copy(look.on ? newFog : oldFog);

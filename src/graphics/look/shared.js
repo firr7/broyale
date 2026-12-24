@@ -81,17 +81,33 @@ uniform float uTime, uFogK, uNearFade;
 uniform vec3 uSunDir, uZenith, uMid, uHorizon, uSunGlow, uSunColor;
 uniform sampler2D uNoise;
 /** The clear sky in a direction. The haze far away is this same colour, so the island melts into it. */
+#ifdef LOOK_LITE
+/** FAST: the haze's colour (things are seen near or below the horizon), without the costly powers. */
+vec3 lookHaze(vec3 d) {
+  float t = clamp(-d.y * 2.4, 0.0, 1.0), up = clamp(d.y * 3.2, 0.0, 1.0), s = max(dot(d, uSunDir), 0.0);
+  s *= s; s *= s;
+  return mix(mix(uHorizon, uMid, up * (2.0 - up) * 0.9), uMid * 0.78, t * t * (3.0 - 2.0 * t)) + uSunGlow * s * s * 0.12;
+}
+#endif
 vec3 lookSky(vec3 d) {
   float h = max(d.y, 0.0);
   vec3 c = mix(uHorizon, uMid, 1.0 - exp(-h * 5.5));
   c = mix(c, uZenith, smoothstep(0.08, 0.85, h));
   c = mix(c, uMid * 0.78, smoothstep(0.0, 0.42, -d.y)); // haze over land and sea seen from above: bluer, less white
   float s = max(dot(d, uSunDir), 0.0);
-  float low = max(dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz)), 0.0) * exp(-h * 3.0);
-  return c + uSunGlow * (low * low * low * 0.10 + pow(s, 7.0) * 0.12 + pow(s, 60.0) * 0.3);
+  #ifdef LOOK_LITE
+    float s2 = s * s, s4 = s2 * s2;
+    return c + uSunGlow * s4 * s2 * s * 0.15;
+  #else
+    float low = max(dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz)), 0.0) * exp(-h * 3.0);
+    return c + uSunGlow * (low * low * low * 0.10 + pow(s, 7.0) * 0.12 + pow(s, 60.0) * 0.3);
+  #endif
 }
 /** Drifting shadows of the clouds, very soft: 1 in the sun, 0.8 under a cloud. */
 float lookCloudShade(vec2 p) {
+  #ifdef LOOK_LITE
+    return 0.95;
+  #endif
   float n = texture2D(uNoise, p * 0.00115 + uTime * vec2(0.0011, 0.0006)).r;
   return 1.0 - 0.2 * smoothstep(0.52, 0.72, n);
 }

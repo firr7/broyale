@@ -7,7 +7,7 @@ import { shared, glslShared } from './shared.js';
    player); a material marked with userData.look adds its own: ground, water, leaves, walls, characters…
    With the look off the original three.js shader is compiled, exactly as before.
    ===================================================================== */
-const lookState = { on: false };
+const lookState = { on: false, lite: false }; // lite (FAST): the same colours with far fewer texture reads per pixel
 const seen = new Set(); // materials compiled so far: they need a new program when the look is switched
 
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin;
@@ -59,7 +59,11 @@ float lookDist = length(lookDir);
 const HAZE = /* glsl */`
 #ifdef USE_FOG
   float lookFog = 1.0 - exp(-uFogK * uFogK * lookDist * lookDist);
-  outgoingLight = mix(outgoingLight, lookSky(lookDir / max(lookDist, 0.001)), lookFog);
+  #ifdef LOOK_LITE
+    outgoingLight = mix(outgoingLight, lookHaze(lookDir / max(lookDist, 0.001)), lookFog);
+  #else
+    outgoingLight = mix(outgoingLight, lookSky(lookDir / max(lookDist, 0.001)), lookFog);
+  #endif
 #endif
 #include <opaque_fragment>
 `;
@@ -81,7 +85,11 @@ const KINDS = {
       vec2 gp = lookPos.xz;
       float nBig = texture2D(uNoise, gp * 0.0062).r, nMid = texture2D(uNoise, gp * 0.031 + 0.37).g;
       // (turned differently and never tiled finely, or the pattern's repeats would show as a grid)
-      vec4 nFine = texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * gp * 0.087), nTiny = texture2D(uNoise, mat2(0.28, 0.96, -0.96, 0.28) * gp * 0.293);
+      #ifdef LOOK_LITE
+        vec4 nFine = vec4(0.5), nTiny = vec4(0.5);
+      #else
+        vec4 nFine = texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * gp * 0.087), nTiny = texture2D(uNoise, mat2(0.28, 0.96, -0.96, 0.28) * gp * 0.293);
+      #endif
       vec3 ground = diffuseColor.rgb;
       float grassy = smoothstep(0.02, 0.09, ground.g - ground.r);
       float sandy = smoothstep(0.16, 0.34, ground.r) * (1.0 - grassy);
@@ -98,9 +106,11 @@ const KINDS = {
       roughnessFactor = mix(1.0, 0.28, wet);
       diffuseColor.rgb = ground;`,
     normal: /* glsl */`
+      #ifndef LOOK_LITE
       vec2 grain = (nFine.ba - 0.5) * 0.32 + (nTiny.ba - 0.5) * 0.3 * closeUp;
       grain += vec2(0.8, 0.6) * cos(dot(gp, vec2(0.8, 0.6)) * 2.6 + nMid * 9.0) * 0.1 * sandy * closeUp * (1.0 - wet) * (1.0 - smoothstep(-7.0, -3.0, lookPos.y)); // (ripples on the beach only)
-      normal = lookBump(normal, vec3(grain.x, 0.0, grain.y) * (1.0 - smoothstep(90.0, 260.0, lookDist)));`,
+      normal = lookBump(normal, vec3(grain.x, 0.0, grain.y) * (1.0 - smoothstep(90.0, 260.0, lookDist)));
+      #endif`,
   },
 
   /* ---------- sea and lagoon: moving waves, sky reflections, sparkle of the sun, foam rolling onto the beach ---------- */
@@ -114,7 +124,11 @@ const KINDS = {
       vec3 V = -lookDir / max(lookDist, 0.001);
       vec4 w1 = texture2D(uNoise, wp * 0.0105 + uTime * vec2(0.0062, 0.0035));
       vec4 w2 = texture2D(uNoise, wp * 0.027 + uTime * vec2(-0.0085, 0.0098));
-      vec4 w3 = texture2D(uNoise, wp * 0.094 + uTime * vec2(0.021, -0.017));
+      #ifdef LOOK_LITE
+        vec4 w3 = w2;
+      #else
+        vec4 w3 = texture2D(uNoise, wp * 0.094 + uTime * vec2(0.021, -0.017));
+      #endif
       vec2 slope = (w1.ba - 0.5) * 0.34 + (w2.ba - 0.5) * 0.3 + (w3.ba - 0.5) * 0.3 * (1.0 - smoothstep(60.0, 420.0, lookDist));
       vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
       float facing = max(dot(N, V), 0.0);
@@ -124,8 +138,10 @@ const KINDS = {
       float deep = smoothstep(6.0, 60.0, vShore);
       body = mix(body * 1.06, vec3(0.006, 0.105, 0.20), deep * 0.72);
       body *= mix(0.78, 1.3, w1.r * 0.6 + w2.r * 0.4);
-      float caustic = pow(1.0 - abs(texture2D(uNoise, wp * 0.052 + uTime * 0.011).r - texture2D(uNoise, wp * 0.052 - uTime * 0.012 + 0.31).r), 14.0);
-      body += vec3(0.16, 0.26, 0.22) * caustic * (1.0 - smoothstep(4.0, 26.0, vShore)) * lookShadow;
+      #ifndef LOOK_LITE
+        float caustic = pow(1.0 - abs(texture2D(uNoise, wp * 0.052 + uTime * 0.011).r - texture2D(uNoise, wp * 0.052 - uTime * 0.012 + 0.31).r), 14.0);
+        body += vec3(0.16, 0.26, 0.22) * caustic * (1.0 - smoothstep(4.0, 26.0, vShore)) * lookShadow;
+      #endif
       vec3 lit = body * (0.62 + 0.85 * lookShadow);
       lit += vec3(0.0, 0.10, 0.09) * smoothstep(0.55, 0.9, w2.r) * (1.0 - fresnel) * lookShadow;
       vec3 R = reflect(-V, N);
@@ -134,7 +150,11 @@ const KINDS = {
       float sparkle = max(dot(normalize(R), uSunDir), 0.0);
       outgoingLight += uSunColor * (pow(sparkle, 700.0) * 5.0 + pow(sparkle, 60.0) * 0.12) * lookShadow;
       // foam: a lacy edge on the sand and rows of waves coming in
-      float lace = w3.r * 0.55 + texture2D(uNoise, wp * 0.19 - uTime * 0.013).g * 0.45;
+      #ifdef LOOK_LITE
+        float lace = w2.r * 0.55 + w1.g * 0.45;
+      #else
+        float lace = w3.r * 0.55 + texture2D(uNoise, wp * 0.19 - uTime * 0.013).g * 0.45;
+      #endif
       float roll = sin(vShore * 0.42 + uTime * 0.85 + w1.r * 7.0);
       float rows = smoothstep(0.72, 1.0, roll) * (1.0 - smoothstep(7.0, 30.0, vShore)) * smoothstep(0.38, 0.62, lace);
       float edge = 1.0 - smoothstep(0.4 + 1.1 * sin(uTime * 0.85 + w1.r * 7.0), 2.6, vShore + lace * 2.2 - 0.8);
@@ -176,7 +196,12 @@ const KINDS = {
     color: /* glsl */`
       vec3 leafN = abs(normalize((vec4(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 0.0) * viewMatrix).xyz));
       vec2 lp = leafN.y > max(leafN.x, leafN.z) ? lookPos.xz : (leafN.x > leafN.z ? lookPos.zy : lookPos.xy);
-      float nLeaf = texture2D(uNoise, lp * 0.09).r, nLeaf2 = texture2D(uNoise, lp * 0.62).g;
+      float nLeaf = texture2D(uNoise, lp * 0.09).r;
+      #ifdef LOOK_LITE
+        float nLeaf2 = 0.49;
+      #else
+        float nLeaf2 = texture2D(uNoise, lp * 0.62).g;
+      #endif
       float closeLeaf = 1.0 - smoothstep(20.0, 90.0, lookDist);
       float up = smoothstep(-0.9, 0.95, vLeaf.y);
       diffuseColor.rgb *= mix(vec3(0.62, 0.72, 0.74), vec3(1.34, 1.2, 0.98), up) * mix(0.88, 1.14, nLeaf) * mix(1.0, mix(0.8, 1.2, smoothstep(0.36, 0.62, nLeaf2)), closeLeaf);`,
@@ -238,14 +263,22 @@ const KINDS = {
     color: /* glsl */`
       vec3 faceN = abs(normalize((vec4(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 0.0) * viewMatrix).xyz));
       vec2 sp = faceN.y > 0.6 ? lookPos.xz : vec2(faceN.x > faceN.z ? lookPos.z : lookPos.x, lookPos.y);
-      vec4 stain = texture2D(uNoise, sp * 0.043), grainy = texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * sp * 0.19);
+      vec4 stain = texture2D(uNoise, sp * 0.043);
+      #ifdef LOOK_LITE
+        diffuseColor.rgb *= mix(0.9, 1.1, stain.r);
+        roughnessFactor = clamp(roughnessFactor * mix(0.86, 1.1, stain.g), 0.05, 1.0);
+      #else
+      vec4 grainy = texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * sp * 0.19);
       float closeWall = 1.0 - smoothstep(18.0, 90.0, lookDist);
       float streak = texture2D(uNoise, vec2(sp.x * 0.35, sp.y * 0.03)).g;
       diffuseColor.rgb *= mix(0.93, 1.07, stain.r) * mix(1.0, mix(0.93, 1.07, grainy.g), closeWall) * mix(1.0, mix(0.96, 1.03, streak), step(faceN.y, 0.6));
-      roughnessFactor = clamp(roughnessFactor * mix(0.86, 1.1, stain.g), 0.05, 1.0);`,
+      roughnessFactor = clamp(roughnessFactor * mix(0.86, 1.1, stain.g), 0.05, 1.0);
+      #endif`,
     normal: /* glsl */`
+      #ifndef LOOK_LITE
       vec2 gr = (grainy.ba - 0.5) * 0.16 * closeWall;
-      normal = lookBump(normal, faceN.y > 0.6 ? vec3(gr.x, 0.0, gr.y) : (faceN.x > faceN.z ? vec3(0.0, gr.y, gr.x) : vec3(gr.x, gr.y, 0.0)));`,
+      normal = lookBump(normal, faceN.y > 0.6 ? vec3(gr.x, 0.0, gr.y) : (faceN.x > faceN.z ? vec3(0.0, gr.y, gr.x) : vec3(gr.x, gr.y, 0.0)));
+      #endif`,
   },
 
   /* ---------- characters: a cool outline from the sky and a warm one from the sun, to stand out from the island ---------- */
@@ -275,16 +308,17 @@ function patch(shader, material) {
     .replace('#include <opaque_fragment>', `${k.after || ''}\n${HAZE}`)
     .replace('#include <fog_fragment>', '');
   shader.vertexShader = v;
-  shader.fragmentShader = f;
+  shader.fragmentShader = lookState.lite ? `#define LOOK_LITE\n${f}` : f;
 }
 
 THREE.MeshStandardMaterial.prototype.onBeforeCompile = function onBeforeCompile(shader) { seen.add(this); patch(shader, this); };
-THREE.MeshStandardMaterial.prototype.customProgramCacheKey = function customProgramCacheKey() { return lookState.on ? `look:${this.userData.look || ''}` : 'plain'; };
+THREE.MeshStandardMaterial.prototype.customProgramCacheKey = function customProgramCacheKey() { return lookState.on ? `look:${this.userData.look || ''}${lookState.lite ? ':lite' : ''}` : 'plain'; };
 
 /** Compile everything again with the other set of shaders (both stay ready, so the second switch is instant). */
-function setLookShaders(on) {
-  if (lookState.on === on) return;
+function setLookShaders(on, lite = false) {
+  if (lookState.on === on && lookState.lite === lite) return;
   lookState.on = on;
+  lookState.lite = lite;
   for (const m of seen) m.needsUpdate = true;
 }
 const lookKind = (material, kind, uniforms) => {
