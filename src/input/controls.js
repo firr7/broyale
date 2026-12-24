@@ -2,6 +2,7 @@ import { $ } from '../ui/query.js';
 import { camera, renderPixelRatio, renderer, settings } from '../engine/scene.js';
 import { keys, input, isDown, press, release } from './state.js';
 import { actionFor, onBindingsChange } from './bindings.js';
+import { wheelStepper } from './wheel.js';
 import { landEdge } from '../world/terrain.js';
 import { BUILD_KINDS } from '../config/building.js';
 import { clamp } from '../core/math.js';
@@ -58,18 +59,22 @@ document.addEventListener('mousemove', (event) => {
   player.yaw -= event.movementX * 0.0025 * sensitivity;
   player.pitch = clamp(player.pitch - event.movementY * 0.0018 * sensitivity * (settings.invert ? -1 : 1), pitchMin(), pitchMax());
 });
-renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
-renderer.domElement.addEventListener('wheel', (event) => {
-  if (match.state !== 'ground' && match.state !== 'gliding') return;
-  if (input.mapOpen || Math.abs(event.deltaY) < 4) return;
+document.addEventListener('contextmenu', (event) => { if (event.target === renderer.domElement || (inMatch() && !input.pauseOpen)) event.preventDefault(); });
+const wheelStep = wheelStepper();
+document.addEventListener('wheel', (event) => {
+  // Ctrl (crouch) + wheel would zoom the page
+  if (event.ctrlKey && inMatch()) event.preventDefault();
+  if (event.target !== renderer.domElement || (match.state !== 'ground' && match.state !== 'gliding') || input.mapOpen) return;
+  const step = wheelStep(event);
+  if (!step) return;
   if (edit.b) closeEdit();
   if (player.build) { // in build mode the wheel goes through the pieces
     const at = BUILD_KINDS.indexOf(player.build);
-    setBuildMode(BUILD_KINDS[(at + (event.deltaY > 0 ? 1 : 2)) % 3]);
+    setBuildMode(BUILD_KINDS[(at + (step > 0 ? 1 : 2)) % 3]);
     return;
   }
-  cycleSlot(event.deltaY > 0 ? 1 : -1);
-}, { passive: true });
+  cycleSlot(step);
+}, { passive: false });
 for (const el of document.querySelectorAll('#hotbar .slot')) {
   el.addEventListener('pointerdown', (event) => { event.preventDefault(); event.stopPropagation(); selectSlot(Number(el.dataset.slot)); });
 }
