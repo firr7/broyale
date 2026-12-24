@@ -90,10 +90,6 @@ function frame(render) {
     setText(ui['players-alive'], String(match.aliveCount));
     if (!net.online && (player.alive || match.state === 'spectate') && bots.every((bot) => bot.status === 'dead' || bot.mate)) finishMatch(true);
     else if (!net.online && match.state === 'spectate' && matesAlive() === 0) finishMatch(false, player.deathCause);
-    if (match.toastTimer > 0) {
-      match.toastTimer -= dt;
-      if (match.toastTimer <= 0) ui.toast.classList.remove('visible');
-    }
     if (match.hitMarkerTimer > 0) match.hitMarkerTimer -= dt;
     updateCrosshair(dt);
     syncTouchToggles();
@@ -109,6 +105,10 @@ function frame(render) {
       else drawMap();
       nextMapAt = lastFrameAt + 1000 / 30;
     }
+  }
+  if (match.toastTimer > 0) { // (also once the match is over: the last message would wait there for the next one)
+    match.toastTimer -= dt;
+    if (match.toastTimer <= 0) ui.toast.classList.remove('visible');
   }
   updateFalling(dt);
   updateNetwork(dt);

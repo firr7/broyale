@@ -24,10 +24,11 @@ function finishMatch(won, cause = '', place = null) {
   ui['result-place'].textContent = cause === 'leader-left' ? '' : `#${won ? 1 : placed}`;
   ui['result-screen'].classList.toggle('won', !!won && cause !== 'leader-left');
   ui['result-title'].textContent = cause === 'leader-left' ? 'MATCH ENDED' : won ? (squadGame ? 'SQUAD VICTORY' : match.mode === 'versus' ? 'LAST ONE STANDING' : 'ISLAND CHAMPION') : cause === 'the storm' ? 'LOST TO THE STORM' : cause === 'fall' ? 'FELL TO YOUR DEATH' : 'ELIMINATED';
+  const elims = `${player.eliminations} elimination${player.eliminations === 1 ? '' : 's'}`;
   const by = !won && player.killer ? `Eliminated by ${player.killer}. ` : '';
   ui['result-copy'].textContent = cause === 'leader-left' ? 'The squad leader left the match.'
-    : won ? `${squadGame ? 'Your squad' : 'You'} outlasted ${match.mode === 'versus' ? 'everyone' : 'the island'}. ${player.eliminations} eliminations.`
-      : `${by}${squadGame ? 'Your squad' : 'You'} placed ${ordinal(placed)}. ${player.eliminations} eliminations.`;
+    : won ? `${squadGame ? 'Your squad' : 'You'} outlasted ${match.mode === 'versus' ? 'everyone' : 'the island'}. ${elims}.`
+      : `${by}${squadGame ? 'Your squad' : 'You'} placed ${ordinal(placed)}. ${elims}.`;
   showMatchXP(won, player.eliminations, cause === 'leader-left');
   ui['result-screen'].classList.remove('hidden');
   ui['storm-overlay'].classList.remove('active');
