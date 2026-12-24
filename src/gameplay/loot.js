@@ -158,7 +158,20 @@ function landDrop(drop, x, y, z) {
   Object.assign(drop, { flying: false, landed: true, x, y, z });
   drop.group.position.set(x, y, z);
 }
+/**
+ * What was under a thing on the ground can be shot away (a build, a floor, a whole house): then it falls. A few of
+ * them are looked at every frame; online the host does it and says where they end up ('land').
+ */
+let supportCheck = 0;
+function dropUnsupported() {
+  for (let k = Math.min(4, drops.length); k > 0; k--) {
+    const drop = drops[supportCheck = (supportCheck + 1) % drops.length];
+    if (drop.flying || !drop.landed || groundAt(drop.x, drop.z, drop.y + 0.6) > drop.y - 0.3) continue;
+    Object.assign(drop, { flying: true, landed: false, vx: 0, vy: 0, vz: 0 });
+  }
+}
 function updateDrops(dt) {
+  if (!isClient()) dropUnsupported();
   const cx = camera.position.x, cz = camera.position.z;
   for (let i = drops.length - 1; i >= 0; i--) {
     const drop = drops[i];

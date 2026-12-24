@@ -34,7 +34,7 @@ try {
       const imports = ['match/session', 'match/player', 'match/actors', 'match/menu', 'network/session',
         'network/transport', 'network/sync', 'gameplay/loot', 'gameplay/inventory', 'world/buildings',
         'world/chests', 'world/pieces', 'world/terrain', 'world/floors', 'world/layoutId', 'ai/loot', 'combat/damage',
-        'physics/movement', 'building/actions', 'building/destruction', 'network/motion', 'combat/items', 'engine/scene', 'match/storm'];
+        'physics/movement', 'building/actions', 'building/structures', 'building/destruction', 'network/motion', 'combat/items', 'engine/scene', 'match/storm'];
       window.g = Object.assign({}, ...await Promise.all(imports.map(path => import('/src/' + path + '.js'))));
       g.renderer.render = () => {};
       const { preset } = await import('/src/debug/tuning.js');
@@ -284,6 +284,22 @@ try {
   }, testId);
   await guest.waitForFunction(id => !g.dropById.has(id), testId);
   assert.equal(await guest.evaluate(() => g.player.slots.find(s => s?.name === 'SMALL SHIELD')?.count), oldCount + 2);
+  // What lies on a build falls when the build goes, to the same place for everyone.
+  const high = await host.evaluate(() => {
+    const G = 7, x = Math.floor(60 / G), z = Math.floor(160 / G), y = Math.round(g.terrainY(60, 160) * 100) / 100;
+    const wall = g.createBuild({ k: 0, x, z, y, d: 0 }, g.allocateBuildId(), 'test');
+    const floor = g.createBuild({ k: 1, x, z, y: y + 6, d: 0 }, g.allocateBuildId(), 'test');
+    const drop = g.dropItem({ name: 'BANDAGES', count: 1 }, { x: floor.cx, y: y + 6.2, z: floor.cz }, 0);
+    window.fallId = drop.id;
+    window.fallWall = wall;
+    return [drop.id, drop.y];
+  });
+  await guest.waitForFunction(([id, y]) => g.dropById.get(id)?.y === y, high);
+  await host.evaluate(() => g.hitPiece(fallWall, 1000));
+  await host.waitForFunction(y => { const d = g.dropById.get(fallId); return d.landed && d.y < y - 4; }, high[1]);
+  await guest.waitForFunction(([id, y]) => { const d = g.dropById.get(id); return d.landed && d.y < y - 4; }, high);
+  await sameLoot();
+  console.log('Loot falls with the build under it');
   const seq = await guest.evaluate(() => g.net.received);
   await host.evaluate(() => { [...g.net.conns.values()][0].dataChannel.bufferedAmount = 100000; });
   await host.waitForFunction(() => g.net.skipped >= 4);
