@@ -281,9 +281,14 @@ const endLook = (event) => { if (findTouch(event.changedTouches)) lookTouch = nu
 renderer.domElement.addEventListener('touchend', endLook);
 renderer.domElement.addEventListener('touchcancel', endLook); // (a system gesture took the finger: don't jump on the next touch)
 
-window.addEventListener('resize', () => {
+function fitWindow() {
+  if (!innerWidth || !innerHeight) return; // (a minimised window)
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  if (renderer.getPixelRatio() !== renderPixelRatio()) renderer.setPixelRatio(renderPixelRatio());
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(renderPixelRatio());
-});
+}
+window.addEventListener('resize', fitWindow);
+// moved to a screen with another scaling: the window can keep the same size in CSS pixels, and then there's no 'resize'
+const watchScale = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener?.('change', () => { fitWindow(); watchScale(); }, { once: true });
+watchScale();
