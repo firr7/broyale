@@ -134,6 +134,11 @@ const outsideStorm = (x, z) => !inCircle(x, z, storm.center.x, storm.center.y, s
 /* =====================================================================
    Storm
    ===================================================================== */
+/** What the storm is about to do, when its stage changes (online, guests get the stage from the host: sync.js). */
+function stormNews() {
+  if (storm.stage === 'shrink') showToast('THE STORM IS CLOSING IN');
+  else if (storm.stage === 'wait' && storm.index > 0) showToast('NEW SAFE ZONE MARKED ON THE MAP');
+}
 function updateStorm(dt) {
   storm.stageTime += dt;
   const phase = activePhases[Math.min(storm.index, activePhases.length - 1)];
@@ -145,7 +150,7 @@ function updateStorm(dt) {
       storm.damage = phase.damage;
       storm.fromCenter.copy(storm.center);
       storm.fromRadius = storm.radius;
-      showToast('THE STORM IS CLOSING IN');
+      stormNews();
     }
   } else if (storm.stage === 'shrink') {
     const t = clamp(storm.stageTime / phase.shrink, 0, 1);
@@ -161,7 +166,7 @@ function updateStorm(dt) {
       } else {
         storm.stage = 'wait';
         pickNextZone();
-        showToast('NEW SAFE ZONE MARKED ON THE MAP');
+        stormNews();
       }
     }
   }
@@ -187,4 +192,4 @@ function updateStormHud() {
   setText(ui['storm-detail'], storm.stage === 'final' ? `RADIUS ${Math.round(storm.radius)} M · ${storm.damage} DMG/S` : `NEXT ZONE ${Math.round(storm.nextRadius)} M · ${storm.damage} DMG/S`);
 }
 
-export { matchIsland, setMatchIsland, storm, stormTexture, stormWall, nextZoneRing, resetStorm, inCircle, outsideStorm, updateStorm, updateStormHud };
+export { matchIsland, setMatchIsland, storm, stormTexture, stormWall, nextZoneRing, resetStorm, inCircle, outsideStorm, stormNews, updateStorm, updateStormHud };

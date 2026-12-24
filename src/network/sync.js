@@ -10,7 +10,7 @@ import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animat
 import { makeGlider } from '../graphics/glider.js';
 import { spawnTracer } from '../graphics/effects.js';
 import { playGunshot } from '../engine/audio.js';
-import { storm } from '../match/storm.js';
+import { storm, stormNews } from '../match/storm.js';
 import { bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
@@ -128,8 +128,10 @@ function applySnapshot(msg) {
   if (!states) return;
   net.received = msg.seq;
   match.confirmedBusTime = msg.bt;
+  const before = storm.stage;
   storm.index = st[0];
   storm.stage = ['wait', 'shrink', 'final'][st[1]];
+  if (storm.stage !== before) stormNews();
   storm.remaining = st[2];
   storm.radius = st[3];
   storm.center.set(st[4], st[5]);

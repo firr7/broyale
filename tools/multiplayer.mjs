@@ -333,6 +333,9 @@ try {
   });
   await guest.waitForTimeout(300);
   assert.equal(await guest.evaluate(() => g.player.mats), guestMats);
+  // Only the host runs the storm: guests are told about it too.
+  await host.evaluate(() => { g.storm.stageTime = 1e4; });
+  await waitBoth(() => g.storm.stage === 'shrink' && document.querySelector('#toast').textContent === 'THE STORM IS CLOSING IN');
   await guest.evaluate(() => g.toMenu());
   await host.waitForFunction(() => g.match.state === 'result');
   assert.equal(await host.evaluate(() => __game.vsInfo().place), '#1');
