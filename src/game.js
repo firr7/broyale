@@ -2,6 +2,8 @@ import { makeIsland } from './world/islands.js';
 import { makeVillages } from './world/generate.js';
 import { addLoot } from './world/chests.js';
 import { scatterNature } from './world/nature.js';
+import { prepareSight } from './physics/sight.js';
+import { prepareMaps } from './ui/map.js';
 import { loadPlayerModel } from './character/skin.js';
 import { loadSounds } from './engine/audio.js';
 import { warmUp } from './engine/warmup.js';
@@ -29,7 +31,7 @@ async function load(show, pause) {
     ...loadSounds().map(file),
     ...(document.fonts?.load ? FONTS.map((font) => file(document.fonts.load(font))) : []),
   ]);
-  const world = [makeIsland, makeVillages, addLoot, scatterNature];
+  const world = [makeIsland, makeVillages, addLoot, scatterNature, prepareSight, prepareMaps];
   for (let i = 0; i < world.length; i++) {
     show(0.15 + (0.25 * i) / world.length, 'BUILDING THE ISLAND');
     await pause();

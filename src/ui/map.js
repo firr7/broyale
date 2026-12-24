@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
 import { districts } from '../config/districts.js';
-import { locations, terrainY } from '../world/terrain.js';
+import { ISLANDS, locations, terrainY } from '../world/terrain.js';
 import { groundAt } from '../world/ground.js';
 import { broadTrunks, pineTrunks } from '../world/nature.js';
 import { houses } from '../world/buildings.js';
@@ -31,7 +31,8 @@ const markerBeams = markerColors.map((color) => {
 /* =====================================================================
    Mini-map
    ===================================================================== */
-const fullView = () => matchIsland.max * 1.06; // ...of the island this match is on
+const FULL_MARGIN = 1.06;
+const fullView = () => matchIsland.max * FULL_MARGIN; // ...of the island this match is on
 const MINI_VIEW = 125;                  // the minimap shows ~125 units around you
 /**
  * Draws the island. `full` = the big map (whole island, north up); otherwise the minimap,
@@ -56,6 +57,15 @@ function mapBase(isl, full, size, view, u) {
   const base = { canvas, k: sc, x0, z0 };
   mapBases.set(key, base);
   return base;
+}
+
+/** Behind the loading screen: the pictures of both islands, or the first frame of a match and the first M would wait for them. */
+function prepareMaps() {
+  const mini = ui['map-canvas'].width;
+  for (const isl of Object.values(ISLANDS)) {
+    mapBase(isl, false, mini, MINI_VIEW, mini / 300);
+    mapBase(isl, true, FULL_MAP, isl.max * FULL_MARGIN, FULL_MAP / 720);
+  }
 }
 
 function drawMapStatic(ctx, isl, size, sc, u, X, Z) {
@@ -305,4 +315,4 @@ function setMapOpen(open, relock = true) {
   } else if (relock) tryLock();
 }
 
-export { fullView, renderMap, drawMap, addMarker, removeMarker, clearMarkers, updateWaypoints, setMapOpen };
+export { fullView, prepareMaps, renderMap, drawMap, addMarker, removeMarker, clearMarkers, updateWaypoints, setMapOpen };
