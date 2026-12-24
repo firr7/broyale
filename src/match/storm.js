@@ -71,7 +71,7 @@ function makeStormTexture() {
 const stormTexture = makeStormTexture();
 const stormWall = new THREE.Mesh(
   new THREE.CylinderGeometry(1, 1, 150, 160, 1, true),
-  new THREE.MeshBasicMaterial({ map: stormTexture, color: '#9a5cff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, fog: true }),
+  new THREE.MeshBasicMaterial({ map: stormTexture, color: '#9a5cff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, fog: true }),
 );
 stormWall.position.y = 55;
 stormWall.visible = false;
@@ -94,7 +94,7 @@ function makeGlowTexture() {
 }
 const nextZoneRing = new THREE.Mesh(
   new THREE.CylinderGeometry(1, 1, 70, 96, 1, true),
-  new THREE.MeshBasicMaterial({ map: makeGlowTexture(), color: '#ffffff', transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+  new THREE.MeshBasicMaterial({ map: makeGlowTexture(), color: '#ffffff', transparent: true, opacity: 0.4, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, fog: false }),
 );
 nextZoneRing.position.y = 25;
 nextZoneRing.visible = false;

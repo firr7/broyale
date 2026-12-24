@@ -169,7 +169,7 @@ const pads = SLOTS.map(([x, z]) => {
   const ring = new THREE.Mesh(padRing, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.02;
-  const beam = new THREE.Mesh(beamGeometry, new THREE.MeshBasicMaterial({ map: beamTexture, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  const beam = new THREE.Mesh(beamGeometry, new THREE.MeshBasicMaterial({ map: beamTexture, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending }));
   group.add(base, top, ring, beam);
   group.visible = false;
   lobbyScene.add(group);

@@ -65,7 +65,7 @@ function makeVan() {
     rotor.position.set(x, 1.9, s * (side + 1.7));
     add(B(2.6, 0.04, 0.24), dark, 0, 0, 0, rotor);
     add(B(0.24, 0.04, 2.6), dark, 0, 0, 0, rotor);
-    add(new THREE.CylinderGeometry(1.45, 1.45, 0.02, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#dfe7ea', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }), 0, 0, 0, rotor);
+    add(new THREE.CylinderGeometry(1.45, 1.45, 0.02, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#dfe7ea', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), 0, 0, 0, rotor);
     van.add(rotor);
     rotors.push(rotor);
   }

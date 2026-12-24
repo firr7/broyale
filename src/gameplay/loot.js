@@ -52,7 +52,9 @@ const dropMaterials = {};
 function dropMaterial(rarity, opacity) {
   const key = `${rarity}|${opacity}`;
   if (!dropMaterials[key]) {
-    dropMaterials[key] = new THREE.MeshBasicMaterial({ color: RARITY_COLORS[rarity] || '#ffffff', transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    // (forceSinglePass, here and on the other see-through things with two sides: three.js would draw them twice, back and
+    // front, and work out their shader again both times. With the same colour on both sides, one pass looks the same)
+    dropMaterials[key] = new THREE.MeshBasicMaterial({ color: RARITY_COLORS[rarity] || '#ffffff', transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending });
   }
   return dropMaterials[key];
 }

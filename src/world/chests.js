@@ -18,8 +18,9 @@ const chests = [];
 const chestGrid = new SpatialGrid(48);
 const chestCapacity = 380;
 const chestBoxes = new THREE.InstancedMesh(new THREE.BoxGeometry(2.1, 1.15, 1.45), chestMaterial, chestCapacity);
-const chestLids = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.52, 1.54), mats.gold, chestCapacity);
-const chestBands = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 1.62, 1.58), mats.gold, chestCapacity * 2);
+const chestGold = mats.gold.clone(); // (not shared with single objects: see nature.js)
+const chestLids = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.52, 1.54), chestGold, chestCapacity);
+const chestBands = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 1.62, 1.58), chestGold, chestCapacity * 2);
 const chestGlows = new THREE.InstancedMesh(
   new THREE.SphereGeometry(0.8, 8, 6),
   new THREE.MeshBasicMaterial({ color: '#ffd06c', transparent: true, opacity: 0.13, depthWrite: false }),

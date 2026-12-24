@@ -21,7 +21,7 @@ const markerColors = ['#ffd84a'];
 const markerBeams = markerColors.map((color) => {
   const beam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.4, 0.4, 150, 8, 1, true),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true }),
   );
   beam.visible = false;
   scene.add(beam);

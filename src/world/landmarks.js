@@ -284,7 +284,7 @@ const LANDMARKS = {
       const beam = new THREE.Group();
       beam.position.set(place.x, k.baseY + 25.9, place.z);
       const beamGeo = new THREE.ConeGeometry(3.2, 34, 14, 1, true).translate(0, -17, 0).rotateZ(Math.PI / 2);
-      const beamMat = new THREE.MeshBasicMaterial({ color: '#fff0b0', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const beamMat = new THREE.MeshBasicMaterial({ color: '#fff0b0', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
       const b1 = new THREE.Mesh(beamGeo, beamMat), b2 = new THREE.Mesh(beamGeo, beamMat);
       b2.rotation.y = Math.PI;
       beam.add(b1, b2);

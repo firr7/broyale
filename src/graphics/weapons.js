@@ -7,7 +7,7 @@ import { bakeParts, shade } from '../character/body.js';
 
 const weaponGrips = {};
 const weaponProtos = {};
-const flashMaterial = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+const flashMaterial = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending });
 const flashCone = new THREE.ConeGeometry(0.12, 0.55, 6).rotateX(Math.PI / 2).translate(0, 0, 0.3);
 const flashStar = new THREE.PlaneGeometry(0.55, 0.55);
 const potionGlass = new THREE.MeshStandardMaterial({ color: '#6fd0ff', emissive: '#2a86e0', emissiveIntensity: 0.65, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88 });
