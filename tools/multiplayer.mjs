@@ -136,6 +136,14 @@ try {
     document.querySelector('#join-button').click();
   }, code);
   await guest.waitForFunction(() => g.net.status === 'joined');
+  // A guest types their name: every letter comes back from the leader and the list is made again, the cursor stays.
+  await guest.bringToFront();
+  await guest.click('#squad-slots input');
+  await guest.keyboard.press('Control+A');
+  await guest.keyboard.type('BETA DUE', { delay: 40 });
+  await host.waitForFunction(() => g.squad.members[1].name === 'BETA DUE');
+  await guest.waitForTimeout(200);
+  assert.equal(await guest.evaluate(() => document.activeElement.value), 'BETA DUE');
   // Lobby stage on both screens: each player stands in the middle, the other one beside them; only the leader gets "+".
   const lineup = () => window.__game.stageInfo().map((s) => [s.name, s.you, s.shown]);
   await waitBoth(() => window.__game.stageInfo().filter((s) => s.shown).length === 2);

@@ -349,7 +349,7 @@ function clientLost() {
 function lobbyMembers() {
   if (net.role === 'client') {
     return (net.lobby || [{ name: squad.members[0].name, kind: 'friend', id: '' }]).map((m) => ({
-      name: m.name, you: m.id === net.myId, bot: m.kind === 'bot', friend: m.kind === 'friend', host: m.kind === 'host',
+      name: m.id === net.myId ? squad.members[0].name : m.name, you: m.id === net.myId, bot: m.kind === 'bot', friend: m.kind === 'friend', host: m.kind === 'host',
     }));
   }
   return squad.members;
@@ -377,6 +377,9 @@ function addAiMember() {
 
 function renderLobby() {
   const list = $('#squad-slots');
+  // the list is made again whenever someone joins or changes name: if you're typing yours, you go on typing
+  const field = document.activeElement;
+  const typing = field?.tagName === 'INPUT' && list.contains(field) ? [field.value, field.selectionStart, field.selectionEnd] : null;
   list.textContent = '';
   const members = lobbyMembers();
   const leader = net.role !== 'client';
@@ -465,6 +468,12 @@ function renderLobby() {
       li.append(remove);
     } else li.append(document.createElement('span'));
     list.append(li);
+  }
+  const again = typing && list.querySelector('input');
+  if (again) {
+    again.value = typing[0];
+    again.focus({ preventScroll: true });
+    again.setSelectionRange(typing[1], typing[2]);
   }
   $('#squad-count').textContent = `${members.length} / ${partyMax()}`;
   $('#lobby-kind').textContent = versus ? 'VERSUS' : 'SQUAD';
