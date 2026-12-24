@@ -102,30 +102,37 @@ const rays = pass({ tDepth: u(null), uSun: u(new THREE.Vector2()), uAspect: u(1)
     gl_FragColor = vec4(vec3(sum / 28.0), 1.0);
   }`);
 
+/* Tone and colours of the finished picture: for the last pass below, and as a tone mapping for the levels that draw
+   straight to the screen (see drawIsland). */
+const GRADE = /* glsl */`
+  vec3 lookFit(vec3 v) { return (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081); }
+  vec3 lookGrade(vec3 c) {
+    const mat3 a = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+    const mat3 b = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+    c = clamp(b * lookFit(a * (c / 0.6)), 0.0, 1.0);
+    // a little more saturation and contrast, cool shadows and warm lights
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(l), c, 1.1);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);
+    return c * mix(vec3(0.95, 0.99, 1.07), vec3(1.035, 1.005, 0.955), smoothstep(0.05, 0.65, l));
+  }`;
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }',
+  `${GRADE}\nvec3 CustomToneMapping( vec3 color ) { return clamp(lookGrade(color * toneMappingExposure), 0.0, 1.0); }`);
+
 const final = pass({
   tScene: u(null), tAo: u(null), tBloom: u(null), tRays: u(null),
   uAo: u(1), uBloom: u(1), uRays: u(0), uExposure: u(1),
 }, /* glsl */`
   uniform sampler2D tScene, tAo, tBloom, tRays;
   uniform float uAo, uBloom, uRays, uExposure;
-  vec3 fit(vec3 v) { return (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081); }
-  vec3 filmic(vec3 c) {
-    const mat3 a = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-    const mat3 b = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-    return clamp(b * fit(a * (c / 0.6)), 0.0, 1.0);
-  }
+  ${GRADE}
   void main() {
     vec3 c = texture2D(tScene, vUv).rgb;
     float shade = mix(1.0, texture2D(tAo, vUv).x, uAo);
     c *= mix(vec3(0.20, 0.26, 0.36), vec3(1.0), shade); // (shade is never black: it keeps some of the sky's blue)
     c += texture2D(tBloom, vUv).rgb * uBloom;
     c += vec3(1.0, 0.80, 0.52) * texture2D(tRays, vUv).x * uRays;
-    c = filmic(c * uExposure);
-    // colours: a little more saturation and contrast, cool shadows and warm lights
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, 1.1);
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);
-    c *= mix(vec3(0.95, 0.99, 1.07), vec3(1.035, 1.005, 0.955), smoothstep(0.05, 0.65, l));
+    c = lookGrade(c * uExposure);
     vec2 q = vUv - 0.5;
     c *= 1.0 - dot(q, q) * 0.34;
     c = clamp(c, 0.0, 1.0);

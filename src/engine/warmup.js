@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { scene, camera, renderer } from './scene.js';
 import { ISLANDS } from '../world/terrain.js';
-import { look, drawIsland, redrawShadows } from '../graphics/look/index.js';
-import { sceneTarget, warmRays } from '../graphics/look/post.js';
+import { look, setOutput, drawIsland, redrawShadows } from '../graphics/look/index.js';
+import { warmRays } from '../graphics/look/post.js';
 import { lobbyScene } from '../graphics/lobbyStage.js';
 import { playerModel } from '../character/skin.js';
 import { toLight, solid } from '../character/dissolve.js';
@@ -86,17 +86,16 @@ function steps(count) {
   list.push(() => { scene.add(samples); try { drawPart([samples], ISLANDS.main); } finally { scene.remove(samples); } });
   list.push(() => { toLight(lit); try { drawPart([lit], ISLANDS.main); } finally { solid(lit); } });
   list.push(() => drawPart([], ISLANDS.arena)); // (its grass is painted from a picture of the ground)
-  if (look.on && look.level !== 'fast' && look.rays) list.push(() => warmRays(renderer));
+  if (look.on && look.post && look.rays) list.push(() => warmRays(renderer));
   list.push(() => { renderer.render(lobbyScene, camera); redrawShadows(); });
   return list;
 }
 
 /** Ask for all the shaders at once: many cards can build them side by side while the page stays alive. */
 async function compileShaders() {
-  const before = renderer.getRenderTarget();
-  if (look.on && look.level !== 'fast') renderer.setRenderTarget(sceneTarget(renderer, look));
+  const back = setOutput();
   let done;
-  try { done = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(before); }
+  try { done = renderer.compileAsync(scene, camera); } finally { back(); }
   await Promise.race([done, new Promise((resolve) => { setTimeout(resolve, 15000); })]);
 }
 

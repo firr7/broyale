@@ -9,7 +9,7 @@ import { shared, SUN_DIR } from './shared.js';
 import { setLookShaders, lookState } from './materials.js';
 import { sky, softCloudMaterial, stormMaterial } from './sky.js';
 import { grass, updateGrass } from './grass.js';
-import { renderWithPost } from './post.js';
+import { renderWithPost, sceneTarget } from './post.js';
 
 /* =====================================================================
    Look: puts the pieces together and draws a frame of the island.
@@ -18,10 +18,12 @@ import { renderWithPost } from './post.js';
 const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches; // phones and tablets
 /** What each graphics level (OPTIONS → GRAPHICS) turns on. */
 const LEVELS = {
-  high: { nearShadows: true, grass: coarse ? 0.5 : 1, ao: !coarse, bloom: true, rays: !coarse, samples: 4, env: !coarse },
-  balanced: { nearShadows: !coarse, grass: coarse ? 0.25 : 0.5, ao: false, bloom: true, rays: false, samples: coarse ? 2 : 4, env: false },
-  fast: { nearShadows: false, grass: 0, ao: false, bloom: false, rays: false, samples: 0, env: false },
+  high: { nearShadows: true, grass: coarse ? 0.5 : 1, env: !coarse, post: true, ao: !coarse, bloom: true, rays: !coarse, samples: 4 },
+  // (drawn straight to the screen, with the colours of HIGH but not its glow: that needs a second, much heavier picture)
+  balanced: { nearShadows: !coarse, grass: coarse ? 0.25 : 0.5, env: false, post: false, graded: true, ao: false, bloom: false, rays: false, samples: 0 },
+  fast: { nearShadows: false, grass: 0, env: false, post: false, graded: false, ao: false, bloom: false, rays: false, samples: 0 },
 };
+const EXPOSURE = 1.04;
 const look = { on: false, level: 'high', off: {}, ...LEVELS.high };
 
 /* ---------- the sharp shadows around the player ---------- */
@@ -236,6 +238,19 @@ look.set = (change) => { Object.assign(look, change); apply(); };
 
 scene.add(sky, grass);
 
+/** Point the renderer to where this level draws: the picture that post.js works on, or the screen. Returns how to go back. */
+function setOutput() {
+  if (look.on && look.post) {
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(sceneTarget(renderer, look));
+    return () => renderer.setRenderTarget(before);
+  }
+  if (!look.on || !look.graded) return () => {};
+  const { toneMapping, toneMappingExposure } = renderer;
+  Object.assign(renderer, { toneMapping: THREE.CustomToneMapping, toneMappingExposure: EXPOSURE });
+  return () => Object.assign(renderer, { toneMapping, toneMappingExposure });
+}
+
 /** One frame of the island. `focus`: the feet of whoever we are watching. */
 function drawIsland(camera, focus, time) {
   if (!look.on) { renderer.render(scene, camera); return; }
@@ -258,9 +273,13 @@ function drawIsland(camera, focus, time) {
     } else nearSun.shadow.needsUpdate = !coarse || frameNo % 2 === 0;
     if (nearSun.shadow.needsUpdate) renderer.shadowMap.needsUpdate = true;
   } else if (partial) aimPartial();
-  if (look.level === 'fast') renderer.render(scene, camera);
-  else renderWithPost(renderer, scene, camera, { ao: look.ao, bloom: look.bloom, rays: look.rays, samples: look.samples, exposure: 1.04 });
+  if (look.post) renderWithPost(renderer, scene, camera, { ao: look.ao, bloom: look.bloom, rays: look.rays, samples: look.samples, exposure: EXPOSURE });
+  else {
+    const back = setOutput();
+    renderer.render(scene, camera);
+    back();
+  }
   if (hidden) for (const o of hidden) o.castShadow = true;
 }
 
-export { look, lookState, drawIsland, redrawShadows, refreshShadows };
+export { look, lookState, setOutput, drawIsland, redrawShadows, refreshShadows };
