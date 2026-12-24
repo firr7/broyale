@@ -6,7 +6,7 @@ import { clamp } from '../core/math.js';
 import { WEAPONS, WEAPON_NAMES } from '../config/items.js';
 import { GLIDER_Y, DEFAULT_SKINS } from '../character/body.js';
 import { setCharacterShadow } from '../character/skin.js';
-import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld } from '../character/avatar.js';
+import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld, collapse, isFalling } from '../character/avatar.js';
 import { makeGlider } from '../graphics/glider.js';
 import { spawnTracer } from '../graphics/effects.js';
 import { playGunshot } from '../engine/audio.js';
@@ -143,7 +143,7 @@ function applySnapshot(msg) {
     const inactive = status === 'dead' || status === 'bus';
     if (status !== bot.status) {
       if (status === 'dead') {
-        setCharacterVisible(bot.mesh, false);
+        if (!collapse(bot.mesh, null)) setCharacterVisible(bot.mesh, false);
         bot.glider.visible = false;
         // Loot is an independent host event, never inferred from the held model.
       }
@@ -194,7 +194,7 @@ function updateRemoteAvatars(dt) {
   for (const rec of net.remote.values()) {
     const { mesh, glider } = rec.avatar;
     const visible = rec.seen && rec.alive && (rec.s === STATE_CODES.gliding || rec.s === STATE_CODES.ground);
-    if (mesh.visible !== visible) setCharacterVisible(mesh, visible);
+    if (mesh.visible !== visible && !(rec.seen && !rec.alive && (isFalling(mesh) || collapse(mesh, null)))) setCharacterVisible(mesh, visible);
     glider.visible = visible && rec.s === STATE_CODES.gliding && !(rec.flags & 128);
     if (!visible) continue;
     advance(rec, dt, rec.s === STATE_CODES.ground ? resolveCollisions : null);
@@ -220,7 +220,7 @@ function updateBotPuppets(dt) {
   remoteBotFrame++;
   for (const bot of bots) {
     if (bot.status === 'dead' || bot.status === 'bus' || !bot.netTarget) {
-      if (bot.mesh.visible && bot.status !== 'alive' && bot.status !== 'gliding') setCharacterVisible(bot.mesh, false);
+      if (bot.mesh.visible && !isFalling(bot.mesh) && bot.status !== 'alive' && bot.status !== 'gliding') setCharacterVisible(bot.mesh, false);
       continue;
     }
     const ground = bot.status === 'alive';

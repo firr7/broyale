@@ -11,7 +11,7 @@ import { groundAt } from '../world/ground.js';
 import { houses, STOREY } from '../world/buildings.js';
 import { chestGrid, updateChestInstances } from '../world/chests.js';
 import { TAU, rand } from '../core/math.js';
-import { AMMO_AMOUNT, RARITY_COLORS, AMMO_NAMES } from '../config/items.js';
+import { WEAPONS, AMMO_AMOUNT, RARITY_COLORS, AMMO_NAMES } from '../config/items.js';
 import { gunMatteMaterial, getWeaponModel } from '../graphics/weapons.js';
 import { bakeParts } from '../character/body.js';
 import { skipWhenHidden } from '../graphics/visibility.js';
@@ -68,6 +68,14 @@ function ammoModel(type) {
     ]), gunMatteMaterial);
   }
   return ammoProtos[type].clone();
+}
+/** One of everything that can lie on the ground, for the loading screen to get ready. */
+function lootSamples() {
+  const group = new THREE.Group();
+  for (const { model } of Object.values(WEAPONS)) group.add(getWeaponModel(model));
+  for (const type in AMMO_BOX) group.add(ammoModel(type));
+  for (const rarity in RARITY_COLORS) group.add(new THREE.Mesh(dropRingGeometry, dropMaterial(rarity, 0.5)), new THREE.Mesh(dropBeamGeometry, dropMaterial(rarity, 0.3)));
+  return group;
 }
 /**
  * Put an item on the ground near `at`. item = { name, ammo } (weapon), { name, count } (heal/shield)
@@ -280,5 +288,5 @@ function nearestChest() {
   return findChest(chestGrid, player.pos, 4, (chest) => Math.abs(player.pos.y - chest.position.y) <= 2.6);
 }
 
-export { dropById, requestDrop, collectAmmo, landDrop, notifyChest, receiveDrops, sendFloorLoot };
+export { lootSamples, dropById, requestDrop, collectAmmo, landDrop, notifyChest, receiveDrops, sendFloorLoot };
 export { drops, dropItem, removeDrop, clearDrops, updateDrops, nearestDrop, frontOfPlayer, spawnFloorLoot, markChestOpened, openChest, nearestChest };

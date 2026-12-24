@@ -230,21 +230,28 @@ ui['map-full'].addEventListener('contextmenu', (event) => {
   const hit = markers.findIndex((marker) => Math.hypot(marker.x - x, marker.z - z) < grab);
   if (hit >= 0) removeMarker(hit);
 });
-let touchX = null, touchY = null;
+// Looking around follows the one finger that started on the game view, whatever the other fingers do (holding the
+// arrows to walk or FIRE to shoot): `event.touches` counts every finger on the screen, so it can't be the test.
+let lookTouch = null, touchX = 0, touchY = 0;
+const findTouch = (list) => { for (const t of list) if (t.identifier === lookTouch) return t; return null; };
 renderer.domElement.addEventListener('touchstart', (event) => {
-  if (match.state === 'menu' || event.touches.length !== 1) return;
-  touchX = event.touches[0].clientX;
-  touchY = event.touches[0].clientY;
+  if (match.state === 'menu' || lookTouch !== null) return;
+  const touch = event.changedTouches[0];
+  lookTouch = touch.identifier;
+  touchX = touch.clientX;
+  touchY = touch.clientY;
 }, { passive: true });
 renderer.domElement.addEventListener('touchmove', (event) => {
-  if (touchX === null || event.touches.length !== 1 || match.state === 'menu') return;
-  const touch = event.touches[0];
+  const touch = lookTouch === null ? null : findTouch(event.changedTouches);
+  if (!touch || match.state === 'menu') return;
   const sensitivity = lookSensitivity();
   player.yaw -= (touch.clientX - touchX) * 0.004 * sensitivity;
   player.pitch = clamp(player.pitch - (touch.clientY - touchY) * 0.003 * sensitivity * (settings.invert ? -1 : 1), pitchMin(), pitchMax());
   touchX = touch.clientX; touchY = touch.clientY;
 }, { passive: true });
-renderer.domElement.addEventListener('touchend', () => { touchX = null; touchY = null; });
+const endLook = (event) => { if (findTouch(event.changedTouches)) lookTouch = null; };
+renderer.domElement.addEventListener('touchend', endLook);
+renderer.domElement.addEventListener('touchcancel', endLook); // (a system gesture took the finger: don't jump on the next touch)
 
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;

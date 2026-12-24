@@ -1,4 +1,4 @@
-const CACHE = 'skyfall-v75';
+const CACHE = 'skyfall-v76';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -33,7 +33,7 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE).then((cache) => cache.put(event.request, copy));
         }
         return response;
-      }).catch(() => caches.match('./index.html'));
+      }).catch(() => Response.error()); // offline and never downloaded: a network error (the page is only for navigations)
     }),
   );
 });

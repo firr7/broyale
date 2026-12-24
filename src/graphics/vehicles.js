@@ -220,9 +220,9 @@ function makeBus() {
   }
   busBody.add(flames);
   group.userData.flame = flames;
-  const thruster = new THREE.PointLight('#a3e6ee', 5, 14);
-  thruster.position.set(-7, -0.6, 0);
-  busBody.add(thruster);
+  // (the engines' glow is the game's one point light, lent by camera.js: a light of its own here would make every
+  // material get a new shader each time the bus appears or goes)
+  group.userData.thruster = new THREE.Vector3(-7, -0.6, 0);
 
   // --- the balloon: striped envelope (gores), a skirt and ropes down to the roof ---
   const balloon = new THREE.Group();

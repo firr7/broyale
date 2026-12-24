@@ -1310,3 +1310,16 @@ kbd[hidden] { display: none !important; }
   .pause-menu.keys :is(.pause-note, .pause-eyebrow) { display: none; }
   .pause-menu.lobby h2 { margin-bottom: 8px; }
 }
+
+/* phones held sideways narrower than ~800 px (iPhone SE/8, many Androids): the hotbar, its hint and the toasts sit
+   between the arrows (left, up to 156 px) and the INV/BUILD/EDIT column (from 256 px off the right edge), a bit smaller */
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 800px) {
+  .bottom-center, .toast { left: calc((100vw + 164px - 264px) / 2); }
+  .hotbar { gap: 3px; }
+  .hotbar-gap { width: 2px; }
+  .hotbar .slot { width: 36px; height: 36px; }
+  .hotbar .slot .glyph { font-size: 15px; }
+  .hotbar .slot small { font-size: 10px; }
+  .ammo-readout { max-width: calc(100vw - 164px - 264px); }
+  .ammo-readout b, .ammo-readout small { font-size: 12px; }
+}

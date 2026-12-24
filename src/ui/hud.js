@@ -62,6 +62,9 @@ export function syncEditGuide() {
   ui['edit-guide'].classList.toggle('invalid', !name);
 }
 
+const finePointer = matchMedia('(pointer: fine)');
+const press = () => (finePointer.matches ? keyName('fire') : 'FIRE'); // (on touch screens the FIRE button does it)
+
 function syncHud() {
   const weapon = player.stats;
   ui['health-bar'].style.width = `${player.health}%`;
@@ -70,13 +73,13 @@ function syncHud() {
   setText(ui['shield-value'], String(Math.ceil(player.shield)));
   setText(ui['elimination-count'], String(player.eliminations));
   setText(ui['ammo-count'], weapon.melee ? 'MELEE'
-    : weapon.consumable ? (player.using ? `${weapon.label}…` : `×${activeSlot().count} · ${keyName('fire')} TO USE · ${weapon.kind === 'shield' ? `+${weapon.amount} SHIELD` : `+${weapon.amount} HP`}${weapon.cap < 100 ? ` (MAX ${weapon.cap})` : ''}`)
+    : weapon.consumable ? (player.using ? `${weapon.label}…` : `×${activeSlot().count} · ${press()} TO USE · ${weapon.kind === 'shield' ? `+${weapon.amount} SHIELD` : `+${weapon.amount} HP`}${weapon.cap < 100 ? ` (MAX ${weapon.cap})` : ''}`)
       : player.reloading ? 'RELOADING…' : `${player.ammo} / ${player.reserve} ${AMMO_NAMES[weapon.ammo]}`);
   setText(ui['weapon-name'], edit.b ? `EDIT · ${edit.b.label}` : player.build ? `BUILD · ${BUILD_LABELS[player.build]}` : player.weapon);
   if (edit.b) {
     syncEditGuide();
-    setText(ui['ammo-count'], !matchMedia('(pointer: fine)').matches ? 'FIRE · OK' : `${keyName('edit')} CONFIRM · ${keyName('aim')} RESET`);
-  } else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · ${keyName('fire')} TO PLACE`);
+    setText(ui['ammo-count'], !finePointer.matches ? 'FIRE · OK' : `${keyName('edit')} CONFIRM · ${keyName('aim')} RESET`);
+  } else if (player.build) setText(ui['ammo-count'], `${BUILD_COST} MATS · ${press()} TO PLACE`);
   setHTML(ui['weapon-glyph'], itemIcon(weapon));
   setText(ui['mats-count'], String(player.mats));
   ui['mats-count'].parentElement.classList.toggle('low', player.mats < BUILD_COST);
@@ -105,4 +108,17 @@ function syncHud() {
   if (inventory.open) renderInventory();
 }
 
-export { tryLock, showToast, updatePhase, formatClock, countAlive, syncHud };
+/**
+ * The touch AIM and CRCH buttons light up while aiming / crouching. Aiming and crouching are also switched off elsewhere
+ * (inventory, map, options, a new match), so the buttons follow the state instead of only their own taps.
+ */
+const touchToggles = [];
+function syncTouchToggles() {
+  if (!touchToggles.length) touchToggles.push([document.getElementById('touch-aim'), () => input.aimHeld, null], [document.getElementById('touch-crouch'), () => player.crouching, null]);
+  for (const t of touchToggles) {
+    const on = !!t[1]();
+    if (t[2] !== on) { t[0].classList.toggle('active', on); t[2] = on; }
+  }
+}
+
+export { tryLock, showToast, updatePhase, formatClock, countAlive, syncHud, syncTouchToggles };

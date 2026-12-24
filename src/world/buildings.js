@@ -1,6 +1,7 @@
 import { addWindow } from './windows.js';
 import { SpatialGrid } from '../core/spatialGrid.js';
 import { facade, skyline, ridgeHeight, doorFrame, stairSlabEdge, parapet, roofJunction } from './architecture.js';
+import { lookKind } from '../graphics/look/materials.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene } from '../engine/scene.js';
@@ -661,7 +662,7 @@ function batchPaint() {
     }
   }
   for (const parts of regions.values()) {
-    buildingParts.set(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), parts);
+    buildingParts.set(lookKind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), 'surface'), parts);
   }
 }
 
