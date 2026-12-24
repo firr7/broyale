@@ -13,7 +13,7 @@ import { player } from '../match/player.js';
 import { match, busRoute, markers } from '../match/session.js';
 import { input } from '../input/state.js';
 import { ui, mapCtx, fullMapCtx, FULL_MAP, squadColors } from './dom.js';
-import { tryLock } from './hud.js';
+import { tryLock, freeMouse } from './hud.js';
 import { net } from '../network/session.js';
 import { STATE_CODES } from '../network/protocol.js';
 
@@ -298,7 +298,7 @@ function setMapOpen(open, relock = true) {
   input.mapOpen = open;
   ui['map-overlay'].classList.toggle('hidden', !open);
   if (open) {
-    document.exitPointerLock?.();
+    freeMouse();
     input.fireHeld = false;
     input.aimHeld = false;
     renderMap(fullMapCtx, FULL_MAP, true);

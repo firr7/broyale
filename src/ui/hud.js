@@ -18,12 +18,17 @@ import { net } from '../network/session.js';
 /* =====================================================================
    HUD helpers
    ===================================================================== */
+/** Capture the mouse, if you're playing and no panel is open. */
 function tryLock() {
-  if (!matchMedia('(pointer: fine)').matches || input.locked || input.mapOpen || inventory.open || input.pauseOpen || match.state === 'menu') return;
-  try {
-    const result = renderer.domElement.requestPointerLock?.();
-    result?.catch?.(() => { input.lockFailed = true; });
-  } catch { input.lockFailed = true; }
+  if (!matchMedia('(pointer: fine)').matches || input.locked || input.mapOpen || inventory.open || input.pauseOpen || match.state === 'menu' || match.state === 'result') return;
+  // Esc closed the panel: browsers free the mouse again when that key comes up, so wait for it (see input/controls.js)
+  if (input.escHeld) { input.lockAfterEsc = true; return; }
+  try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here: 'pointerlockerror' says so */ }
+}
+/** Let go of the mouse for a panel of ours (when the browser does it by itself, it was Esc: the game menu opens). */
+function freeMouse() {
+  if (input.locked) input.freed = true;
+  document.exitPointerLock?.();
 }
 function showToast(message) {
   ui.toast.textContent = message;
@@ -121,4 +126,4 @@ function syncTouchToggles() {
   }
 }
 
-export { tryLock, showToast, updatePhase, formatClock, countAlive, syncHud, syncTouchToggles };
+export { tryLock, freeMouse, showToast, updatePhase, formatClock, countAlive, syncHud, syncTouchToggles };

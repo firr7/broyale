@@ -4,7 +4,7 @@ import { sounds, playSample, cancelReload, playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
 import { input } from '../input/state.js';
-import { tryLock, showToast, syncHud } from '../ui/hud.js';
+import { tryLock, freeMouse, showToast, syncHud } from '../ui/hud.js';
 import { isClient } from '../network/session.js';
 import { cleanItem, validStack } from './lootRules.js';
 import { dropById, requestDrop, dropItem, removeDrop, frontOfPlayer } from './loot.js';
@@ -153,7 +153,7 @@ function setInventoryOpen(open) {
     input.fireHeld = false;
     input.aimHeld = false;
     inventory.selected = player.active;
-    document.exitPointerLock?.();
+    freeMouse();
     renderInventory();
   } else {
     invDrag?.ghost?.remove();

@@ -11,7 +11,7 @@ import { matchIsland } from '../match/storm.js';
 import { player } from '../match/player.js';
 import { match, markers, pitchMin, pitchMax } from '../match/session.js';
 import { ui, FULL_MAP } from '../ui/dom.js';
-import { tryLock, showToast, syncHud } from '../ui/hud.js';
+import { tryLock, freeMouse, showToast, syncHud } from '../ui/hud.js';
 import { beginDrop } from '../match/drop.js';
 import { startMatch } from '../match/lifecycle.js';
 import { toMenu } from '../match/menu.js';
@@ -43,12 +43,23 @@ renderer.domElement.addEventListener('click', () => { if (!input.locked) tryLock
 document.addEventListener('pointerlockchange', () => {
   const was = input.locked;
   input.locked = document.pointerLockElement === renderer.domElement;
+  if (input.locked) {
+    input.freed = false;
+    if (!inMatch() || input.mapOpen || inventory.open || input.pauseOpen) freeMouse(); // (a panel opened in the meantime)
+    return;
+  }
+  if (!was) return;
+  // freed for a panel: if it's closed again already (two quick taps of Tab or M), back to the game
+  if (input.freed) { input.freed = false; tryLock(); return; }
   // Esc while the mouse is captured: the browser takes that key to release the mouse, so open the game menu here
-  if (was && !input.locked && inMatch() && !input.pauseOpen && !input.mapOpen && !inventory.open) setPauseOpen(true);
+  input.releasedAt = performance.now();
+  if (inMatch() && !input.pauseOpen && !input.mapOpen && !inventory.open) setPauseOpen(true);
 });
 document.addEventListener('pointerlockerror', () => {
-  input.lockFailed = true;
-  if (match.state !== 'menu') showToast('MOUSE CAPTURE BLOCKED · DRAG TO LOOK, OR USE ARROW KEYS');
+  // for a second or so after Esc the browser won't give the mouse back: ask again as soon as that's over
+  const wait = input.releasedAt + 1400 - performance.now();
+  if (wait > 0) setTimeout(tryLock, wait);
+  else if (inMatch()) showToast('CLICK TO CAPTURE THE MOUSE · OR DRAG TO LOOK');
 });
 const lookSensitivity = () => settings.sens * (match.state === 'ground' && player.aiming ? settings.aimSens : 1);
 document.addEventListener('mousemove', (event) => {
@@ -146,10 +157,11 @@ document.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     event.preventDefault();
     if (event.repeat) return;
+    input.escHeld = true; // (the mouse is captured again when it comes up: tryLock)
     if (settingsBack()) return; // a page of the settings: one step back
     if (edit.b) closeEdit(); // (leaves the build as it was)
     else if (inventory.open) setInventoryOpen(false);
-    else if (input.mapOpen) setMapOpen(false, false);
+    else if (input.mapOpen) setMapOpen(false);
     else if (input.pauseOpen) {
       if (performance.now() - input.pauseOpenedAt < 300) return; // the same Esc that released the mouse
       setPauseOpen(false);
@@ -164,8 +176,19 @@ document.addEventListener('keydown', (event) => {
   press(event.code);
   startAction(action);
 });
-document.addEventListener('keyup', (event) => endAction(event.code));
-window.addEventListener('blur', () => { keys.clear(); input.fireHeld = false; input.aimHeld = false; input.dragging = false; });
+function escUp() {
+  input.escHeld = false;
+  if (!input.lockAfterEsc) return;
+  input.lockAfterEsc = false;
+  setTimeout(tryLock, 30);
+}
+document.addEventListener('keyup', (event) => {
+  if (event.code === 'Escape') escUp();
+  // (Firefox presses the focused button, and Windows opens the browser's menu with Alt, when the key comes up)
+  else if (inMatch() && !input.pauseOpen && (actionFor(event.code) || event.code === 'Space')) event.preventDefault();
+  endAction(event.code);
+});
+window.addEventListener('blur', () => { keys.clear(); input.fireHeld = false; input.aimHeld = false; input.dragging = false; input.escHeld = false; input.lockAfterEsc = false; });
 
 ui['touch-controls'].querySelectorAll('[data-key]').forEach((button) => {
   const code = `touch:${{ w: 'forward', a: 'left', s: 'back', d: 'right' }[button.dataset.key]}`;

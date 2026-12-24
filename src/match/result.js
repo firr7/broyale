@@ -4,6 +4,7 @@ import { bots } from './actors.js';
 import { player } from './player.js';
 import { match } from './session.js';
 import { ui } from '../ui/dom.js';
+import { freeMouse } from '../ui/hud.js';
 import { setInventoryOpen } from '../gameplay/inventory.js';
 import { setMapOpen } from '../ui/map.js';
 import { net } from '../network/session.js';
@@ -12,11 +13,11 @@ import { closePause } from '../ui/options.js';
 function finishMatch(won, cause = '', place = null) {
   if (match.resultSet) return;
   match.resultSet = true;
+  match.state = 'result'; // (first: the panels that close below don't take the mouse again)
   closePause();
   setInventoryOpen(false);
-  match.state = 'result';
   setMapOpen(false, false);
-  document.exitPointerLock?.();
+  freeMouse();
   const rivals = new Set(bots.filter((bot) => bot.status !== 'dead' && !bot.mate).map((bot) => bot.team));
   const squadGame = match.mode !== 'versus' && (bots.some((bot) => bot.mate) || net.remote.size > 0);
   const placed = place || rivals.size + 1;
