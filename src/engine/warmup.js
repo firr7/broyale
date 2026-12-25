@@ -6,6 +6,8 @@ import { warmRays } from '../graphics/look/post.js';
 import { lobbyScene } from '../graphics/lobbyStage.js';
 import { playerModel } from '../character/skin.js';
 import { toLight, solid } from '../character/dissolve.js';
+import { BUILD_KINDS } from '../config/building.js';
+import { editMasks } from '../building/patterns.js';
 import { buildSet } from '../building/geometry.js';
 import { lootSamples } from '../gameplay/loot.js';
 import { bots } from '../match/actors.js';
@@ -80,7 +82,7 @@ function drawPart(objects, island) {
 
 /** The steps, as functions to run one after the other (with a pause in between if there's a progress bar to move). */
 function steps(count) {
-  for (const kind of ['wall', 'floor', 'ramp']) buildSet(kind, 0);
+  for (const kind of BUILD_KINDS) for (const mask of editMasks(kind)) buildSet(kind, mask); // (every shape a build can be edited into)
   const samples = lootSamples(), lit = bots[0].mesh;
   const list = parts(count).map((part) => () => drawPart(part, ISLANDS.main));
   list.push(() => { scene.add(samples); try { drawPart([samples], ISLANDS.main); } finally { scene.remove(samples); } });

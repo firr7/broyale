@@ -27,6 +27,7 @@ const patterns = {
 
 export const gridSize = type => type === 'floor' ? 2 : 3;
 export const editName = (type, mask) => patterns[type]?.get(mask);
+export const editMasks = type => [...patterns[type].keys()];
 export const validMask = (type, mask) => Number.isInteger(mask) && patterns[type]?.has(mask) === true;
 export const tileGone = (mask, i, j, n) =>
   i < 0 || j < 0 || i >= n || j >= n || (mask & (1 << (j * n + i))) !== 0;
