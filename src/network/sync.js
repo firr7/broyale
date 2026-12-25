@@ -14,6 +14,7 @@ import { storm, stormNews } from '../match/storm.js';
 import { bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
+import { showToast } from '../ui/hud.js';
 import { damageBot } from '../combat/damage.js';
 import { botNoise } from '../ai/targeting.js';
 import { packBots, unpackBots } from './botStream.js';
@@ -147,6 +148,7 @@ function applySnapshot(msg) {
       if (status === 'dead') {
         if (!collapse(bot.mesh, null)) setCharacterVisible(bot.mesh, false);
         bot.glider.visible = false;
+        if (bot.mate) showToast(`${bot.name} WAS ELIMINATED`); // (as the leader is told: combat/damage.js)
         // Loot is an independent host event, never inferred from the held model.
       }
       if (status === 'gliding' || (status === 'alive' && bot.status === 'bus')) {
