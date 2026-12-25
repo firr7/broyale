@@ -215,6 +215,7 @@ function editOverlay(type) {
   scene.add(group);
   return (editOverlays[type] = group);
 }
+for (const kind of BUILD_KINDS) editOverlay(kind); // (made now, hidden: the first edit of a match doesn't wait for them)
 const myOwnerId = () => net.myId || 'me';
 // Pick on the surface, even over a hole. A thick box shifts the tile
 // under the crosshair when looking across a floor at a shallow angle.

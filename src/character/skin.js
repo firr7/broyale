@@ -1,5 +1,6 @@
 import { loadBinary } from '../core/assets.js';
 import * as THREE from 'three';
+import { lookKind } from '../graphics/look/materials.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MODEL_SCALE, HIP_REST, MODEL_HIP_Z, DOWN } from './body.js';
@@ -90,7 +91,7 @@ function preparePlayerModel(scene, animations = []) {
     }
   }
   scene.traverse((o) => {
-    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; for (const m of [o.material].flat()) lookKind(m, 'character'); }
   });
   // Hand poses made by the model's artist: the closed fist of its "Idle_Sword" animation (right hand round a handle,
   // mirrored for the left) and the relaxed hands of "Idle". Fingers are posed from these instead of being bent by code.
@@ -416,13 +417,14 @@ function playerModelFallback(error) {
   playerModelFailed = true;
   for (const char of allCharacters) showBakedFigure(char);
 }
+/** Load the character and dress everyone in it. The promise never fails (a built-in figure takes its place). */
 function loadPlayerModel() {
   let url;
-  try { url = new URL(PLAYER_MODEL_URL, document.baseURI).href; } catch (error) { playerModelFallback(error); return; }
-  try { loadPlayerModelFrom(url); } catch (error) { playerModelFallback(error); }
+  try { url = new URL(PLAYER_MODEL_URL, document.baseURI).href; } catch (error) { playerModelFallback(error); return Promise.resolve(); }
+  try { return loadPlayerModelFrom(url); } catch (error) { playerModelFallback(error); return Promise.resolve(); }
 }
 function loadPlayerModelFrom(url) {
-  loadBinary(url).then((data) => new Promise((resolve, reject) => new GLTFLoader().parse(data, '', resolve, reject))).then((gltf) => {
+  return loadBinary(url).then((data) => new Promise((resolve, reject) => new GLTFLoader().parse(data, '', resolve, reject))).then((gltf) => {
     try {
       playerModel = preparePlayerModel(gltf.scene, gltf.animations || []);
     } catch (error) {

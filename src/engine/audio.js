@@ -20,6 +20,14 @@ function initAudio() {
   if (audioCtx) loadSounds();
 }
 
+/* In another tab the match stops, but sounds would not: the bus engine or the wind went on humming for as long as you
+   were away. And whatever an online leader's match plays in the meantime must not all go off when you come back. */
+let asleep = false;
+document.addEventListener('visibilitychange', () => {
+  asleep = document.hidden;
+  if (asleep) audioCtx?.suspend?.(); else audioCtx?.resume?.();
+});
+
 /* ---- MP3 samples in public/sounds ---- */
 const SOUND_FILES = {
   storm: './sounds/storm.mp3', exit: './sounds/exit.mp3', dive: './sounds/dive.mp3',
@@ -30,23 +38,30 @@ const SOUND_FILES = {
 };
 const sounds = {};
 let soundsRequested = false;
+/** Fetch and decode them all; one promise per sound (they never fail: a missing sound falls back to a synthesized one). */
 function loadSounds() {
-  if (soundsRequested) return;
+  if (soundsRequested) return [];
+  let decoder = audioCtx;
+  if (!decoder) {
+    // browsers only allow playing after a tap or a key, but an offline context can decode right away
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    try { decoder = new Offline(1, 1, 44100); } catch { return []; }
+  }
   soundsRequested = true;
-  for (const [name, path] of Object.entries(SOUND_FILES)) {
+  return Object.entries(SOUND_FILES).map(async ([name, path]) => {
     let url;
-    try { url = new URL(path, document.baseURI).href; } catch { continue; }
-    loadBinary(url)
-      .then((data) => new Promise((resolve, reject) => audioCtx.decodeAudioData(data, resolve, reject)))
+    try { url = new URL(path, document.baseURI).href; } catch { return; }
+    await loadBinary(url)
+      .then((data) => new Promise((resolve, reject) => { decoder.decodeAudioData(data, resolve, reject)?.catch?.(() => {}); }))
       .then((buffer) => { sounds[name] = buffer; })
       .catch(() => { /* keep the built-in synthesized sound */ });
-  }
+  });
 }
 /** Play a recorded sound (or part of it). Far sounds are quieter and muffled. Returns the source, or null. */
 let voices = 0;
 function playSample(name, { volume = 1, rate = 1, offset = 0, duration, when = 0, distance = 0 } = {}) {
   const buffer = sounds[name];
-  if (!audioCtx || !buffer || volume <= 0.005) return null;
+  if (!audioCtx || asleep || !buffer || volume <= 0.005) return null;
   // a big fight far away can fire dozens of shots a second: past a few voices, quiet ones are skipped (phones' audio crackles otherwise)
   if (voices > 24 && volume < 0.35) return null;
   voices++;
@@ -120,7 +135,7 @@ const audioOut = () => {
 };
 
 function playShot(volume = 0.3, heavy = false) {
-  if (!audioCtx || volume <= 0.01) return;
+  if (!audioCtx || asleep || volume <= 0.01) return;
   const t = audioCtx.currentTime;
   const src = audioCtx.createBufferSource();
   src.buffer = noiseBuffer;
@@ -136,7 +151,7 @@ function playShot(volume = 0.3, heavy = false) {
   src.stop(t + 0.3);
 }
 function playTone(freq, duration = 0.08, volume = 0.12, type = 'square', delay = 0) {
-  if (!audioCtx) return;
+  if (!audioCtx || asleep) return;
   const t = audioCtx.currentTime + delay;
   const osc = audioCtx.createOscillator();
   osc.type = type;
@@ -149,4 +164,4 @@ function playTone(freq, duration = 0.08, volume = 0.12, type = 'square', delay =
   osc.stop(t + duration + 0.02);
 }
 
-export { audioCtx, initAudio, sounds, voices, playSample, playGunshot, playSwing, reloadSources, playReloadSound, cancelReload, masterGain, audioOut, playTone };
+export { audioCtx, initAudio, loadSounds, sounds, voices, playSample, playGunshot, playSwing, reloadSources, playReloadSound, cancelReload, masterGain, audioOut, playTone };

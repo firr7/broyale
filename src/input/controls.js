@@ -2,6 +2,7 @@ import { $ } from '../ui/query.js';
 import { camera, renderPixelRatio, renderer, settings } from '../engine/scene.js';
 import { keys, input, isDown, press, release } from './state.js';
 import { actionFor, onBindingsChange } from './bindings.js';
+import { wheelStepper } from './wheel.js';
 import { landEdge } from '../world/terrain.js';
 import { BUILD_KINDS } from '../config/building.js';
 import { clamp } from '../core/math.js';
@@ -10,7 +11,7 @@ import { matchIsland } from '../match/storm.js';
 import { player } from '../match/player.js';
 import { match, markers, pitchMin, pitchMax } from '../match/session.js';
 import { ui, FULL_MAP } from '../ui/dom.js';
-import { tryLock, showToast, syncHud } from '../ui/hud.js';
+import { tryLock, freeMouse, showToast, syncHud } from '../ui/hud.js';
 import { beginDrop } from '../match/drop.js';
 import { startMatch } from '../match/lifecycle.js';
 import { toMenu } from '../match/menu.js';
@@ -42,12 +43,23 @@ renderer.domElement.addEventListener('click', () => { if (!input.locked) tryLock
 document.addEventListener('pointerlockchange', () => {
   const was = input.locked;
   input.locked = document.pointerLockElement === renderer.domElement;
+  if (input.locked) {
+    input.freed = false;
+    if (!inMatch() || input.mapOpen || inventory.open || input.pauseOpen) freeMouse(); // (a panel opened in the meantime)
+    return;
+  }
+  if (!was) return;
+  // freed for a panel: if it's closed again already (two quick taps of Tab or M), back to the game
+  if (input.freed) { input.freed = false; tryLock(); return; }
   // Esc while the mouse is captured: the browser takes that key to release the mouse, so open the game menu here
-  if (was && !input.locked && inMatch() && !input.pauseOpen && !input.mapOpen && !inventory.open) setPauseOpen(true);
+  input.releasedAt = performance.now();
+  if (inMatch() && !input.pauseOpen && !input.mapOpen && !inventory.open) setPauseOpen(true);
 });
 document.addEventListener('pointerlockerror', () => {
-  input.lockFailed = true;
-  if (match.state !== 'menu') showToast('MOUSE CAPTURE BLOCKED · DRAG TO LOOK, OR USE ARROW KEYS');
+  // for a second or so after Esc the browser won't give the mouse back: ask again as soon as that's over
+  const wait = input.releasedAt + 1400 - performance.now();
+  if (wait > 0) setTimeout(tryLock, wait);
+  else if (inMatch()) showToast('CLICK TO CAPTURE THE MOUSE · OR DRAG TO LOOK');
 });
 const lookSensitivity = () => settings.sens * (match.state === 'ground' && player.aiming ? settings.aimSens : 1);
 document.addEventListener('mousemove', (event) => {
@@ -58,18 +70,22 @@ document.addEventListener('mousemove', (event) => {
   player.yaw -= event.movementX * 0.0025 * sensitivity;
   player.pitch = clamp(player.pitch - event.movementY * 0.0018 * sensitivity * (settings.invert ? -1 : 1), pitchMin(), pitchMax());
 });
-renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
-renderer.domElement.addEventListener('wheel', (event) => {
-  if (match.state !== 'ground' && match.state !== 'gliding') return;
-  if (input.mapOpen || Math.abs(event.deltaY) < 4) return;
+document.addEventListener('contextmenu', (event) => { if (event.target === renderer.domElement || (inMatch() && !input.pauseOpen)) event.preventDefault(); });
+const wheelStep = wheelStepper();
+document.addEventListener('wheel', (event) => {
+  // Ctrl (crouch) + wheel would zoom the page
+  if (event.ctrlKey && inMatch()) event.preventDefault();
+  if (event.target !== renderer.domElement || (match.state !== 'ground' && match.state !== 'gliding') || input.mapOpen) return;
+  const step = wheelStep(event);
+  if (!step) return;
   if (edit.b) closeEdit();
   if (player.build) { // in build mode the wheel goes through the pieces
     const at = BUILD_KINDS.indexOf(player.build);
-    setBuildMode(BUILD_KINDS[(at + (event.deltaY > 0 ? 1 : 2)) % 3]);
+    setBuildMode(BUILD_KINDS[(at + (step > 0 ? 1 : 2)) % 3]);
     return;
   }
-  cycleSlot(event.deltaY > 0 ? 1 : -1);
-}, { passive: true });
+  cycleSlot(step);
+}, { passive: false });
 for (const el of document.querySelectorAll('#hotbar .slot')) {
   el.addEventListener('pointerdown', (event) => { event.preventDefault(); event.stopPropagation(); selectSlot(Number(el.dataset.slot)); });
 }
@@ -141,10 +157,11 @@ document.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     event.preventDefault();
     if (event.repeat) return;
+    input.escHeld = true; // (the mouse is captured again when it comes up: tryLock)
     if (settingsBack()) return; // a page of the settings: one step back
     if (edit.b) closeEdit(); // (leaves the build as it was)
     else if (inventory.open) setInventoryOpen(false);
-    else if (input.mapOpen) setMapOpen(false, false);
+    else if (input.mapOpen) setMapOpen(false);
     else if (input.pauseOpen) {
       if (performance.now() - input.pauseOpenedAt < 300) return; // the same Esc that released the mouse
       setPauseOpen(false);
@@ -159,8 +176,19 @@ document.addEventListener('keydown', (event) => {
   press(event.code);
   startAction(action);
 });
-document.addEventListener('keyup', (event) => endAction(event.code));
-window.addEventListener('blur', () => { keys.clear(); input.fireHeld = false; input.aimHeld = false; input.dragging = false; });
+function escUp() {
+  input.escHeld = false;
+  if (!input.lockAfterEsc) return;
+  input.lockAfterEsc = false;
+  setTimeout(tryLock, 30);
+}
+document.addEventListener('keyup', (event) => {
+  if (event.code === 'Escape') escUp();
+  // (Firefox presses the focused button, and Windows opens the browser's menu with Alt, when the key comes up)
+  else if (inMatch() && !input.pauseOpen && (actionFor(event.code) || event.code === 'Space')) event.preventDefault();
+  endAction(event.code);
+});
+window.addEventListener('blur', () => { keys.clear(); input.fireHeld = false; input.aimHeld = false; input.dragging = false; input.escHeld = false; input.lockAfterEsc = false; });
 
 ui['touch-controls'].querySelectorAll('[data-key]').forEach((button) => {
   const code = `touch:${{ w: 'forward', a: 'left', s: 'back', d: 'right' }[button.dataset.key]}`;
@@ -230,25 +258,38 @@ ui['map-full'].addEventListener('contextmenu', (event) => {
   const hit = markers.findIndex((marker) => Math.hypot(marker.x - x, marker.z - z) < grab);
   if (hit >= 0) removeMarker(hit);
 });
-let touchX = null, touchY = null;
+// Looking around follows the one finger that started on the game view, whatever the other fingers do (holding the
+// arrows to walk or FIRE to shoot): `event.touches` counts every finger on the screen, so it can't be the test.
+let lookTouch = null, touchX = 0, touchY = 0;
+const findTouch = (list) => { for (const t of list) if (t.identifier === lookTouch) return t; return null; };
 renderer.domElement.addEventListener('touchstart', (event) => {
-  if (match.state === 'menu' || event.touches.length !== 1) return;
-  touchX = event.touches[0].clientX;
-  touchY = event.touches[0].clientY;
+  if (match.state === 'menu' || lookTouch !== null) return;
+  const touch = event.changedTouches[0];
+  lookTouch = touch.identifier;
+  touchX = touch.clientX;
+  touchY = touch.clientY;
 }, { passive: true });
 renderer.domElement.addEventListener('touchmove', (event) => {
-  if (touchX === null || event.touches.length !== 1 || match.state === 'menu') return;
-  const touch = event.touches[0];
+  const touch = lookTouch === null ? null : findTouch(event.changedTouches);
+  if (!touch || match.state === 'menu') return;
   const sensitivity = lookSensitivity();
   player.yaw -= (touch.clientX - touchX) * 0.004 * sensitivity;
   player.pitch = clamp(player.pitch - (touch.clientY - touchY) * 0.003 * sensitivity * (settings.invert ? -1 : 1), pitchMin(), pitchMax());
   touchX = touch.clientX; touchY = touch.clientY;
 }, { passive: true });
-renderer.domElement.addEventListener('touchend', () => { touchX = null; touchY = null; });
+const endLook = (event) => { if (findTouch(event.changedTouches)) lookTouch = null; };
+renderer.domElement.addEventListener('touchend', endLook);
+renderer.domElement.addEventListener('touchcancel', endLook); // (a system gesture took the finger: don't jump on the next touch)
 
-window.addEventListener('resize', () => {
+let scale = devicePixelRatio;
+function fitWindow() {
+  if (!innerWidth || !innerHeight) return; // (a minimised window)
+  scale = devicePixelRatio;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  if (renderer.getPixelRatio() !== renderPixelRatio()) renderer.setPixelRatio(renderPixelRatio());
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(renderPixelRatio());
-});
+}
+window.addEventListener('resize', fitWindow);
+// moved to a screen with another scaling: the window can keep the same size in CSS pixels, and then there's no 'resize'
+setInterval(() => { if (devicePixelRatio !== scale) fitWindow(); }, 1000);

@@ -1,3 +1,4 @@
+import { lookKind } from '../graphics/look/materials.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TAU } from '../core/math.js';
@@ -59,7 +60,7 @@ const blobMaterial = new THREE.MeshBasicMaterial({
 });
 // every character part is baked into a few vertex-coloured meshes (one per bone) sharing this material:
 // lots of detail, very few draw calls
-const characterMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 });
+const characterMaterial = lookKind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04 }), 'character');
 const _bakeMatrix = new THREE.Matrix4(), _bakeEuler = new THREE.Euler(), _bakeQuat = new THREE.Quaternion(), _bakeScale = new THREE.Vector3(), _bakePos = new THREE.Vector3();
 /** parts: [geometry, color, x, y, z, rx, ry, rz, sx, sy, sz] → one merged, vertex-coloured geometry */
 function bakeParts(parts) {

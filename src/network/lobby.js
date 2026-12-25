@@ -42,7 +42,9 @@ function setNetStatus(kind) {
   el.className = `net-status ${kind}`;
 }
 
+let attempt = null; // the JOIN in progress: a newer one, or leaving, makes it void
 function leaveNetwork() {
+  attempt = null;
   clearTimeout(net.joinTimer);
   for (const conn of net.conns.values()) { try { conn.close(); } catch { /* ignore */ } }
   net.conns.clear();
@@ -234,11 +236,13 @@ async function joinSquad() {
   if (!netSupported) { joinStatus("This browser can't connect to other players (WebRTC is unavailable).", 'warn'); return; }
   joinStatus(`Looking for squad ${code}…`);
   leaveNetwork();
+  const mine = attempt = {};
   net.role = 'client';
   net.joinCode = code;
   renderLobby();
   let Peer;
-  try { Peer = await loadPeer(); } catch { failJoin("Couldn't load the online module. Check your connection and try again."); return; }
+  try { Peer = await loadPeer(); } catch { if (mine === attempt) failJoin("Couldn't load the online module. Check your connection and try again."); return; }
+  if (mine !== attempt) return; // (on a slow connection: left, or joined again, in the meantime)
   const peer = new Peer(undefined, peerOptions());
   net.peer = peer;
   peer.on('open', (id) => {
@@ -349,7 +353,7 @@ function clientLost() {
 function lobbyMembers() {
   if (net.role === 'client') {
     return (net.lobby || [{ name: squad.members[0].name, kind: 'friend', id: '' }]).map((m) => ({
-      name: m.name, you: m.id === net.myId, bot: m.kind === 'bot', friend: m.kind === 'friend', host: m.kind === 'host',
+      name: m.id === net.myId ? squad.members[0].name : m.name, you: m.id === net.myId, bot: m.kind === 'bot', friend: m.kind === 'friend', host: m.kind === 'host',
     }));
   }
   return squad.members;
@@ -377,6 +381,9 @@ function addAiMember() {
 
 function renderLobby() {
   const list = $('#squad-slots');
+  // the list is made again whenever someone joins or changes name: if you're typing yours, you go on typing
+  const field = document.activeElement;
+  const typing = field?.tagName === 'INPUT' && list.contains(field) ? [field.value, field.selectionStart, field.selectionEnd] : null;
   list.textContent = '';
   const members = lobbyMembers();
   const leader = net.role !== 'client';
@@ -465,6 +472,12 @@ function renderLobby() {
       li.append(remove);
     } else li.append(document.createElement('span'));
     list.append(li);
+  }
+  const again = typing && list.querySelector('input');
+  if (again) {
+    again.value = typing[0];
+    again.focus({ preventScroll: true });
+    again.setSelectionRange(typing[1], typing[2]);
   }
   $('#squad-count').textContent = `${members.length} / ${partyMax()}`;
   $('#lobby-kind').textContent = versus ? 'VERSUS' : 'SQUAD';

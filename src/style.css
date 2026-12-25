@@ -1310,3 +1310,37 @@ kbd[hidden] { display: none !important; }
   .pause-menu.keys :is(.pause-note, .pause-eyebrow) { display: none; }
   .pause-menu.lobby h2 { margin-bottom: 8px; }
 }
+
+/* phones held sideways narrower than ~800 px (iPhone SE/8, many Androids): the hotbar, its hint and the toasts sit
+   between the arrows (left, up to 156 px) and the INV/BUILD/EDIT column (from 256 px off the right edge), a bit smaller */
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 800px) {
+  .bottom-center, .toast { left: calc((100vw + 164px - 264px) / 2); }
+  .hotbar { gap: 3px; }
+  .hotbar-gap { width: 2px; }
+  .hotbar .slot { width: 36px; height: 36px; }
+  .hotbar .slot .glyph { font-size: 15px; }
+  .hotbar .slot small { font-size: 10px; }
+  .ammo-readout { max-width: calc(100vw - 164px - 264px); }
+  .ammo-readout b, .ammo-readout small { font-size: 12px; }
+}
+
+/* lobby: however many players there are, the modes and PLAY stay in sight. Only the list scrolls, and nothing climbs
+   over the top bar (on a laptop PLAY used to end up below the window in Squads and Versus) */
+@media (min-width: 701px) {
+  .lobby-right { max-height: calc(94.5% - 68px); overflow: visible; }
+  .lobby-right > * { flex: none; }
+  .lobby-right > .squad-lobby { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.35) transparent; }
+}
+@media (min-width: 701px) and (max-height: 620px) {
+  .lobby-right { max-height: calc(100% - 64px); }
+}
+
+/* computers: a message ("CHEST OPENED…") never covers what E does, and that never hides under the controls list */
+@media (pointer: fine) and (min-height: 501px) {
+  .interact-prompt { z-index: 1; }
+  .toast { top: auto; bottom: calc(30% + 44px); }
+}
+@media (pointer: fine) and (min-height: 501px) and (max-height: 1000px) {
+  .interact-prompt { bottom: 24%; }
+  .toast { bottom: calc(24% + 42px); }
+}

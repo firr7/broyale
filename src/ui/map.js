@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera } from '../engine/scene.js';
 import { districts } from '../config/districts.js';
-import { locations, terrainY } from '../world/terrain.js';
+import { ISLANDS, locations, terrainY } from '../world/terrain.js';
 import { groundAt } from '../world/ground.js';
 import { broadTrunks, pineTrunks } from '../world/nature.js';
 import { houses } from '../world/buildings.js';
@@ -12,8 +12,8 @@ import { bus, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match, busRoute, markers } from '../match/session.js';
 import { input } from '../input/state.js';
-import { ui, mapCtx, fullMapCtx, FULL_MAP, squadColors } from './dom.js';
-import { tryLock } from './hud.js';
+import { ui, mapCtx, fullMapCtx, FULL_MAP, squadColors, setText } from './dom.js';
+import { tryLock, freeMouse } from './hud.js';
 import { net } from '../network/session.js';
 import { STATE_CODES } from '../network/protocol.js';
 
@@ -21,7 +21,7 @@ const markerColors = ['#ffd84a'];
 const markerBeams = markerColors.map((color) => {
   const beam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.4, 0.4, 150, 8, 1, true),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true }),
   );
   beam.visible = false;
   scene.add(beam);
@@ -31,7 +31,8 @@ const markerBeams = markerColors.map((color) => {
 /* =====================================================================
    Mini-map
    ===================================================================== */
-const fullView = () => matchIsland.max * 1.06; // ...of the island this match is on
+const FULL_MARGIN = 1.06;
+const fullView = () => matchIsland.max * FULL_MARGIN; // ...of the island this match is on
 const MINI_VIEW = 125;                  // the minimap shows ~125 units around you
 /**
  * Draws the island. `full` = the big map (whole island, north up); otherwise the minimap,
@@ -56,6 +57,15 @@ function mapBase(isl, full, size, view, u) {
   const base = { canvas, k: sc, x0, z0 };
   mapBases.set(key, base);
   return base;
+}
+
+/** Behind the loading screen: the pictures of both islands, or the first frame of a match and the first M would wait for them. */
+function prepareMaps() {
+  const mini = ui['map-canvas'].width;
+  for (const isl of Object.values(ISLANDS)) {
+    mapBase(isl, false, mini, MINI_VIEW, mini / 300);
+    mapBase(isl, true, FULL_MAP, isl.max * FULL_MARGIN, FULL_MAP / 720);
+  }
 }
 
 function drawMapStatic(ctx, isl, size, sc, u, X, Z) {
@@ -272,10 +282,10 @@ const waypointEls = markerColors.map((color) => {
 });
 const waypointVec = new THREE.Vector3();
 function updateWaypoints() {
-  waypointEls.forEach((el) => el.classList.add('hidden'));
-  if (match.state === 'menu') return;
-  for (const marker of markers) {
-    const el = waypointEls[marker.slot];
+  waypointEls.forEach((el, slot) => {
+    const marker = match.state === 'menu' ? null : markers.find((m) => m.slot === slot);
+    el.classList.toggle('hidden', !marker);
+    if (!marker) return;
     waypointVec.set(marker.x, terrainY(marker.x, marker.z) + 8, marker.z).project(camera);
     let sx = waypointVec.x, sy = waypointVec.y;
     if (waypointVec.z > 1) {
@@ -287,9 +297,8 @@ function updateWaypoints() {
     }
     el.style.left = `${(sx * 0.5 + 0.5) * innerWidth}px`;
     el.style.top = `${(-sy * 0.5 + 0.5) * innerHeight}px`;
-    el.lastChild.textContent = `${Math.round(Math.hypot(marker.x - player.pos.x, marker.z - player.pos.z))} m`;
-    el.classList.remove('hidden');
-  }
+    setText(el.lastChild, `${Math.round(Math.hypot(marker.x - player.pos.x, marker.z - player.pos.z))} m`);
+  });
 }
 
 /* ---- full-screen map (M) ---- */
@@ -298,11 +307,11 @@ function setMapOpen(open, relock = true) {
   input.mapOpen = open;
   ui['map-overlay'].classList.toggle('hidden', !open);
   if (open) {
-    document.exitPointerLock?.();
+    freeMouse();
     input.fireHeld = false;
     input.aimHeld = false;
     renderMap(fullMapCtx, FULL_MAP, true);
   } else if (relock) tryLock();
 }
 
-export { fullView, renderMap, drawMap, addMarker, removeMarker, clearMarkers, updateWaypoints, setMapOpen };
+export { fullView, prepareMaps, renderMap, drawMap, addMarker, removeMarker, clearMarkers, updateWaypoints, setMapOpen };

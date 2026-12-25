@@ -1,10 +1,11 @@
 import { sendHost } from '../network/transport.js';
 import { indicateHit, shieldBreak } from '../ui/damage.js';
-import { setCharacterVisible } from '../character/avatar.js';
-import { playTone } from '../engine/audio.js';
+import { setCharacterVisible, collapse } from '../character/avatar.js';
+import { playerMesh } from '../match/actors.js';
+import { cancelReload, playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
-import { ui } from '../ui/dom.js';
+import { ui, setStyle } from '../ui/dom.js';
 import { showToast, syncHud } from '../ui/hud.js';
 import { finishMatch } from '../match/result.js';
 import { cancelUse } from '../gameplay/cancelUse.js';
@@ -22,6 +23,8 @@ const FALL_SAFE = 13, FALL_RATE = 5;
 function fallDamage(drop) {
   return drop > FALL_SAFE ? Math.round((drop - FALL_SAFE) * FALL_RATE) : 0;
 }
+/** Which way a blow from `from` pushes. */
+const away = (pos, from) => ({ x: pos.x - from.x, z: pos.z - from.z });
 function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null) {
   if (!player.alive || player.god) return;
   if (source === 'player' && match.mode !== 'versus') return;
@@ -39,6 +42,7 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
   syncHud();
   if (player.health <= 0) {
     player.alive = false;
+    collapse(playerMesh, attacker && away(player.pos, attacker));
     player.deathCause = source;
     player.killer = source === 'bot' && byName && !byName.startsWith('PLAYER ') ? byName : '';
     if (by) {
@@ -48,6 +52,8 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
       else creditElimination(by, net.myId);
     }
     cancelUse();
+    cancelReload();
+    setStyle(ui['reload-bar'], 'width', '0%');
     // your squad fights on (friends or AI teammates still alive): spectate them
     if ((net.online && (isClient() || humansAlive() > 0 || match.mode === 'versus')) || matesAlive() > 0) enterSpectate();
     else if (isOnlineHost()) hostEnd(false, source);
@@ -55,12 +61,12 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
   }
 }
 
-function killBot(bot, byPlayer = false) {
+function killBot(bot, byPlayer = false, from = null) {
   if (bot.status === 'dead') return;
   bot.status = 'dead';
   dropBotLoot(bot);
   if (bot.mate && match.state !== 'menu') showToast(`${bot.name} WAS ELIMINATED`);
-  setCharacterVisible(bot.mesh, false);
+  if (!collapse(bot.mesh, from && away(bot.pos, from))) setCharacterVisible(bot.mesh, false);
   bot.glider.visible = false;
   if (byPlayer) player.eliminations++;
   syncHud();
@@ -75,7 +81,7 @@ function damageBot(bot, amount, byPlayer = false, from = null, healthOnly = fals
   const absorbed = healthOnly ? 0 : Math.min(bot.shield || 0, amount);
   bot.shield = (bot.shield || 0) - absorbed;
   bot.health -= amount - absorbed;
-  if (bot.health <= 0) { killBot(bot, byPlayer); return true; }
+  if (bot.health <= 0) { killBot(bot, byPlayer, from); return true; }
   if (from) botPanicBuild(bot, from);
   return false;
 }

@@ -35,7 +35,7 @@ function breakPiece(p) {
   }
   if (p.onBreak) p.onBreak();
   const box = pieceBounds(p);
-  shadowDirtyNear((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2);
+  shadowDirtyNear((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2, box.min.y);
   // what stood on it: the rest of a house (online, the host works that out), builds
   if (!isClient()) {
     if (p.house) settleHouse(p.house);

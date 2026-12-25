@@ -41,8 +41,9 @@ function buildOccluderGrid() {
   }
   occBuiltFor = occSignature();
 }
-// rebuilt if anything was added since (the world is built before the first match, so in practice once)
+// rebuilt if anything was added since (the world is built before the first match, so in practice once, while loading)
 const occSignature = () => occluders.length * 1e6 + broadTrunks.count + pineTrunks.count * 1e3 + rocks.count * 7;
+const prepareSight = () => { if (occBuiltFor !== occSignature()) buildOccluderGrid(); };
 const occHits = [];
 const occProbe = new THREE.Mesh();
 const occPoint = new THREE.Vector3(), occEnd = new THREE.Vector3();
@@ -51,7 +52,7 @@ const occPoint = new THREE.Vector3(), occEnd = new THREE.Vector3();
  * there is one). The hit says which breakable piece it is (null for things that don't break, like the ground floor).
  */
 function occluderHit(rc, any = false, withBuilds = true) {
-  if (occBuiltFor !== occSignature()) buildOccluderGrid();
+  prepareSight();
   const { origin, direction } = rc.ray;
   occEnd.copy(origin).addScaledVector(direction, Math.min(rc.far, 3000)); // (a ray without a far limit: as far as the map goes)
   const x0 = Math.floor(Math.min(origin.x, occEnd.x) / OCC_CELL), x1 = Math.floor(Math.max(origin.x, occEnd.x) / OCC_CELL);
@@ -127,4 +128,4 @@ function sightLine(a, b) {
 sightLine.build = null;
 sightLine.point = new THREE.Vector3();
 
-export { occluderHit, hasLineOfSight, sightLine };
+export { prepareSight, occluderHit, hasLineOfSight, sightLine };

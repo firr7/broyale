@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import { scene } from '../engine/scene.js';
 import { ISLANDS, landEdge, locations, pads, padDistance, terrainY } from './terrain.js';
 import { random } from './random.js';
-import { mats } from '../graphics/materials.js';
+import { mat, mats } from '../graphics/materials.js';
 import { newPiece, inPiece, instancePiece } from './pieces.js';
 import { COLL_CELL, cellKey, addCircleCollider } from '../physics/colliders.js';
 import { TAU } from '../core/math.js';
+import { sharedVertices } from '../graphics/sharedVertices.js';
+import { lookKind } from '../graphics/look/materials.js';
 
 /* =====================================================================
    Vegetation & rocks (instanced, with collision circles)
@@ -14,9 +16,12 @@ import { TAU } from '../core/math.js';
 const occluders = [];
 const BROAD_CAP = 650, PINE_CAP = 700, BUSH_CAP = 930, ROCK_CAP = 470;
 const BROAD_HEIGHT = 7, PINE_HEIGHT = 9;
-const broadTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.42, 0.72, BROAD_HEIGHT, 7).translate(0, BROAD_HEIGHT / 2, 0), mats.bark, BROAD_CAP);
-const broadCrowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), mats.leaf, BROAD_CAP * 3);
-const pineTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.55, PINE_HEIGHT, 6).translate(0, PINE_HEIGHT / 2, 0), mats.bark, PINE_CAP);
+// (instanced things have materials of their own: sharing one with a single object makes three.js work out its shader
+// again at every switch, several times a frame)
+const trunkBark = mat('#6b4c35');
+const broadTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.42, 0.72, BROAD_HEIGHT, 7).translate(0, BROAD_HEIGHT / 2, 0), trunkBark, BROAD_CAP);
+const broadCrowns = new THREE.InstancedMesh(sharedVertices(new THREE.IcosahedronGeometry(1, 1)), mats.leaf, BROAD_CAP * 3);
+const pineTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.55, PINE_HEIGHT, 6).translate(0, PINE_HEIGHT / 2, 0), trunkBark, PINE_CAP);
 const pineCones = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0), mats.needles, PINE_CAP * 3);
 const bushes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mats.bush, BUSH_CAP);
 const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mats.rock, ROCK_CAP);
@@ -227,7 +232,7 @@ function meadow(isl, samples) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geo.computeVertexNormals();
   const grass = new THREE.InstancedMesh(geo,
-    new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), samples * 3);
+    lookKind(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), 'tuft'), samples * 3);
   grass.count = 0;
   grass.receiveShadow = true;
   for (let n = 0; n < samples; n++) {
@@ -245,4 +250,4 @@ function meadow(isl, samples) {
   scene.add(grass);
 }
 
-export { occluders, broadTrunks, pineTrunks, rocks, solidSpots, landSample, spotFree, bushGrid, scatterNature };
+export { occluders, broadTrunks, broadCrowns, pineTrunks, pineCones, rocks, solidSpots, landSample, spotFree, bushGrid, scatterNature };

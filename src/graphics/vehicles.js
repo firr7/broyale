@@ -65,7 +65,7 @@ function makeVan() {
     rotor.position.set(x, 1.9, s * (side + 1.7));
     add(B(2.6, 0.04, 0.24), dark, 0, 0, 0, rotor);
     add(B(0.24, 0.04, 2.6), dark, 0, 0, 0, rotor);
-    add(new THREE.CylinderGeometry(1.45, 1.45, 0.02, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#dfe7ea', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }), 0, 0, 0, rotor);
+    add(new THREE.CylinderGeometry(1.45, 1.45, 0.02, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#dfe7ea', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), 0, 0, 0, rotor);
     van.add(rotor);
     rotors.push(rotor);
   }
@@ -220,9 +220,9 @@ function makeBus() {
   }
   busBody.add(flames);
   group.userData.flame = flames;
-  const thruster = new THREE.PointLight('#a3e6ee', 5, 14);
-  thruster.position.set(-7, -0.6, 0);
-  busBody.add(thruster);
+  // (the engines' glow is the game's one point light, lent by camera.js: a light of its own here would make every
+  // material get a new shader each time the bus appears or goes)
+  group.userData.thruster = new THREE.Vector3(-7, -0.6, 0);
 
   // --- the balloon: striped envelope (gores), a skirt and ropes down to the roof ---
   const balloon = new THREE.Group();

@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, settings, applyGraphics, saveSettings } from '../engi
 import { masterGain } from '../engine/audio.js';
 import { matchIsland } from '../match/storm.js';
 import { match } from '../match/session.js';
-import { tryLock, showToast } from './hud.js';
+import { tryLock, freeMouse, showToast } from './hud.js';
 import { inventory } from './inventory.js';
 import { openKeys, stopListening } from './keybinds.js';
 import { setInventoryOpen } from '../gameplay/inventory.js';
@@ -66,7 +66,7 @@ function setPauseOpen(open) {
     $('#pause-eyebrow').textContent = `${matchIsland.name} · ${kind}`;
     $('#pause-main .debug-entry').hidden = net.online || match.state === 'spectate';
     showPausePage('main');
-    document.exitPointerLock?.();
+    freeMouse();
   } else { stopListening(); tryLock(); }
 }
 /** Hide the menu without grabbing the mouse again (match over, back to the lobby). */
@@ -124,6 +124,7 @@ $('#opt-hints').addEventListener('click', () => { settings.hints = !settings.hin
 $('#opt-gfx').addEventListener('click', () => {
   const order = ['high', 'balanced', 'fast'];
   settings.graphics = order[(order.indexOf(settings.graphics) + 1) % order.length];
+  settings.picked = true;
   applyGraphics();
   syncOptions();
   saveSettings();

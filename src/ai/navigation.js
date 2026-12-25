@@ -120,29 +120,37 @@ function routeTo(bot, tx, tz, ty = null) {
   return aroundHouses(bot, tx, tz, goal);
 }
 
-/** Liang–Barsky: does segment (ax,az)→(bx,bz) cross the box |x|<hx, |z|<hz? */
+/* These two run for every bot in every frame: no arrays or closures made along the way (they were a fifth of all the
+   memory the browser had to clean up during a match). */
+/** Does segment (ax,az)→(bx,bz) cross the box |x|<hx, |z|<hz? */
 function segmentHitsBox(ax, az, bx, bz, hx, hz) {
   let t0 = 0, t1 = 1;
   const dx = bx - ax, dz = bz - az;
-  for (const [p, q] of [[-dx, ax + hx], [dx, hx - ax], [-dz, az + hz], [dz, hz - az]]) {
-    if (Math.abs(p) < 1e-9) { if (q < 0) return false; continue; }
-    const r = q / p;
-    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  if (Math.abs(dx) < 1e-9) { if (Math.abs(ax) > hx) return false; } else {
+    const a = (-hx - ax) / dx, b = (hx - ax) / dx;
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
+  }
+  if (Math.abs(dz) < 1e-9) { if (Math.abs(az) > hz) return false; } else {
+    const a = (-hz - az) / dz, b = (hz - az) / dz;
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
   }
   return t0 < t1;
 }
 /** Walk around buildings that stand between the bot and its target (via the best visible corner). */
 function aroundHouses(bot, tx, tz, skip) {
   // (houses nowhere near the path are skipped up front: exact, since both tests below need the path to reach the house)
-  const minX = Math.min(bot.pos.x, tx), maxX = Math.max(bot.pos.x, tx), minZ = Math.min(bot.pos.z, tz), maxZ = Math.max(bot.pos.z, tz);
-  for (const h of houses) {
+  const bx = bot.pos.x, bz = bot.pos.z;
+  const minX = Math.min(bx, tx), maxX = Math.max(bx, tx), minZ = Math.min(bz, tz), maxZ = Math.max(bz, tz);
+  for (let i = 0; i < houses.length; i++) {
+    const h = houses[i];
     if (h === skip) continue;
     const r = h.pathReach || (h.pathReach = Math.hypot(h.w / 2 + 1.4, h.d / 2 + 1.4) + 0.5);
     if (h.x < minX - r || h.x > maxX + r || h.z < minZ - r || h.z > maxZ + r) continue;
-    const toLx = (x, z) => (x - h.x) * h.cos - (z - h.z) * h.sin;
-    const toLz = (x, z) => (x - h.x) * h.sin + (z - h.z) * h.cos;
-    const sx = toLx(bot.pos.x, bot.pos.z), sz = toLz(bot.pos.x, bot.pos.z);
-    const ex = toLx(tx, tz), ez = toLz(tx, tz);
+    // both ends in the house's own axes
+    const sx = (bx - h.x) * h.cos - (bz - h.z) * h.sin, sz = (bx - h.x) * h.sin + (bz - h.z) * h.cos;
+    const ex = (tx - h.x) * h.cos - (tz - h.z) * h.sin, ez = (tx - h.x) * h.sin + (tz - h.z) * h.cos;
     const hx = h.w / 2 + 1.4, hz = h.d / 2 + 1.4;
     if (Math.abs(sx) < hx && Math.abs(sz) < hz) {
       // standing right next to the walls (e.g. just stepped out of the door): step away first
@@ -151,17 +159,17 @@ function aroundHouses(bot, tx, tz, skip) {
       return houseLocal(h, ox ? Math.sign(sx) * (hx + 2) : sx, ox ? sz : Math.sign(sz) * (hz + 2));
     }
     if (!segmentHitsBox(sx, sz, ex, ez, hx, hz)) continue;
-    let best = null, bestCost = Infinity;
+    let bestX = 0, bestZ = 0, bestCost = Infinity;
     if (!bot.visited || bot.visited.house !== h || match.time > bot.visited.until) bot.visited = { house: h, keys: new Set(), until: match.time + 8 };
-    for (const cx of [-1, 1]) for (const cz of [-1, 1]) {
+    for (let cx = -1; cx <= 1; cx += 2) for (let cz = -1; cz <= 1; cz += 2) {
       const px = cx * (hx + 1.2), pz = cz * (hz + 1.2), key = cx * 2 + cz;
       if (Math.hypot(px - sx, pz - sz) < 1.6) { bot.visited.keys.add(key); bot.visited.until = match.time + 8; }
       if (bot.visited.keys.has(key)) continue; // corners already walked past: keep going round
       if (segmentHitsBox(sx, sz, px, pz, hx - 0.05, hz - 0.05)) continue;
       const cost = Math.hypot(px - sx, pz - sz) + Math.hypot(ex - px, ez - pz);
-      if (cost < bestCost) { bestCost = cost; best = [px, pz]; }
+      if (cost < bestCost) { bestCost = cost; bestX = px; bestZ = pz; }
     }
-    if (best) return houseLocal(h, best[0], best[1]);
+    if (bestCost < Infinity) return houseLocal(h, bestX, bestZ);
   }
   navPoint.x = tx;
   navPoint.z = tz;

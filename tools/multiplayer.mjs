@@ -34,7 +34,7 @@ try {
       const imports = ['match/session', 'match/player', 'match/actors', 'match/menu', 'network/session',
         'network/transport', 'network/sync', 'gameplay/loot', 'gameplay/inventory', 'world/buildings',
         'world/chests', 'world/pieces', 'world/terrain', 'world/floors', 'world/layoutId', 'ai/loot', 'combat/damage',
-        'physics/movement', 'building/actions', 'building/destruction', 'network/motion', 'combat/items', 'engine/scene', 'match/storm'];
+        'physics/movement', 'building/actions', 'building/structures', 'building/destruction', 'network/motion', 'combat/items', 'engine/scene', 'match/storm'];
       window.g = Object.assign({}, ...await Promise.all(imports.map(path => import('/src/' + path + '.js'))));
       g.renderer.render = () => {};
       const { preset } = await import('/src/debug/tuning.js');
@@ -136,6 +136,14 @@ try {
     document.querySelector('#join-button').click();
   }, code);
   await guest.waitForFunction(() => g.net.status === 'joined');
+  // A guest types their name: every letter comes back from the leader and the list is made again, the cursor stays.
+  await guest.bringToFront();
+  await guest.click('#squad-slots input');
+  await guest.keyboard.press('Control+A');
+  await guest.keyboard.type('BETA DUE', { delay: 40 });
+  await host.waitForFunction(() => g.squad.members[1].name === 'BETA DUE');
+  await guest.waitForTimeout(200);
+  assert.equal(await guest.evaluate(() => document.activeElement.value), 'BETA DUE');
   // Lobby stage on both screens: each player stands in the middle, the other one beside them; only the leader gets "+".
   const lineup = () => window.__game.stageInfo().map((s) => [s.name, s.you, s.shown]);
   await waitBoth(() => window.__game.stageInfo().filter((s) => s.shown).length === 2);
@@ -276,6 +284,22 @@ try {
   }, testId);
   await guest.waitForFunction(id => !g.dropById.has(id), testId);
   assert.equal(await guest.evaluate(() => g.player.slots.find(s => s?.name === 'SMALL SHIELD')?.count), oldCount + 2);
+  // What lies on a build falls when the build goes, to the same place for everyone.
+  const high = await host.evaluate(() => {
+    const G = 7, x = Math.floor(60 / G), z = Math.floor(160 / G), y = Math.round(g.terrainY(60, 160) * 100) / 100;
+    const wall = g.createBuild({ k: 0, x, z, y, d: 0 }, g.allocateBuildId(), 'test');
+    const floor = g.createBuild({ k: 1, x, z, y: y + 6, d: 0 }, g.allocateBuildId(), 'test');
+    const drop = g.dropItem({ name: 'BANDAGES', count: 1 }, { x: floor.cx, y: y + 6.2, z: floor.cz }, 0);
+    window.fallId = drop.id;
+    window.fallWall = wall;
+    return [drop.id, drop.y];
+  });
+  await guest.waitForFunction(([id, y]) => g.dropById.get(id)?.y === y, high);
+  await host.evaluate(() => g.hitPiece(fallWall, 1000));
+  await host.waitForFunction(y => { const d = g.dropById.get(fallId); return d.landed && d.y < y - 4; }, high[1]);
+  await guest.waitForFunction(([id, y]) => { const d = g.dropById.get(id); return d.landed && d.y < y - 4; }, high);
+  await sameLoot();
+  console.log('Loot falls with the build under it');
   const seq = await guest.evaluate(() => g.net.received);
   await host.evaluate(() => { [...g.net.conns.values()][0].dataChannel.bufferedAmount = 100000; });
   await host.waitForFunction(() => g.net.skipped >= 4);
@@ -309,6 +333,33 @@ try {
   });
   await guest.waitForTimeout(300);
   assert.equal(await guest.evaluate(() => g.player.mats), guestMats);
+  // Only the host runs the storm: guests are told about it too.
+  await host.evaluate(() => { g.storm.stageTime = 1e4; });
+  await waitBoth(() => g.storm.stage === 'shrink' && document.querySelector('#toast').textContent === 'THE STORM IS CLOSING IN');
+  // A guest looking at another tab still plays: the storm hurts them like anyone (frozen, they could never be out).
+  await guest.evaluate(() => {
+    const draw = window.requestAnimationFrame;
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    window.requestAnimationFrame = f => {
+      window.showAgain = () => { window.requestAnimationFrame = draw; draw(f); };
+      return 1;
+    };
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await host.evaluate(() => {
+    g.player.god = true;
+    Object.assign(g.storm, { stage: 'final', radius: 1 });
+    g.storm.center.set(0, 0);
+  });
+  await guest.waitForFunction(() => g.storm.stage === 'final' && window.showAgain, null, { polling: 100 });
+  const unhurt = await guest.evaluate(() => g.player.health);
+  await guest.waitForFunction(health => g.player.health < health, unhurt, { polling: 100 });
+  await guest.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    window.showAgain();
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  console.log('A guest in another tab still feels the storm');
   await guest.evaluate(() => g.toMenu());
   await host.waitForFunction(() => g.match.state === 'result');
   assert.equal(await host.evaluate(() => __game.vsInfo().place), '#1');

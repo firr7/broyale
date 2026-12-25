@@ -6,14 +6,15 @@ import { clamp } from '../core/math.js';
 import { WEAPONS, WEAPON_NAMES } from '../config/items.js';
 import { GLIDER_Y, DEFAULT_SKINS } from '../character/body.js';
 import { setCharacterShadow } from '../character/skin.js';
-import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld } from '../character/avatar.js';
+import { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld, collapse, isFalling } from '../character/avatar.js';
 import { makeGlider } from '../graphics/glider.js';
 import { spawnTracer } from '../graphics/effects.js';
 import { playGunshot } from '../engine/audio.js';
-import { storm } from '../match/storm.js';
+import { storm, stormNews } from '../match/storm.js';
 import { bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
+import { showToast } from '../ui/hud.js';
 import { damageBot } from '../combat/damage.js';
 import { botNoise } from '../ai/targeting.js';
 import { packBots, unpackBots } from './botStream.js';
@@ -128,8 +129,10 @@ function applySnapshot(msg) {
   if (!states) return;
   net.received = msg.seq;
   match.confirmedBusTime = msg.bt;
+  const before = storm.stage;
   storm.index = st[0];
   storm.stage = ['wait', 'shrink', 'final'][st[1]];
+  if (storm.stage !== before) stormNews();
   storm.remaining = st[2];
   storm.radius = st[3];
   storm.center.set(st[4], st[5]);
@@ -143,8 +146,9 @@ function applySnapshot(msg) {
     const inactive = status === 'dead' || status === 'bus';
     if (status !== bot.status) {
       if (status === 'dead') {
-        setCharacterVisible(bot.mesh, false);
+        if (!collapse(bot.mesh, null)) setCharacterVisible(bot.mesh, false);
         bot.glider.visible = false;
+        if (bot.mate) showToast(`${bot.name} WAS ELIMINATED`); // (as the leader is told: combat/damage.js)
         // Loot is an independent host event, never inferred from the held model.
       }
       if (status === 'gliding' || (status === 'alive' && bot.status === 'bus')) {
@@ -194,7 +198,7 @@ function updateRemoteAvatars(dt) {
   for (const rec of net.remote.values()) {
     const { mesh, glider } = rec.avatar;
     const visible = rec.seen && rec.alive && (rec.s === STATE_CODES.gliding || rec.s === STATE_CODES.ground);
-    if (mesh.visible !== visible) setCharacterVisible(mesh, visible);
+    if (mesh.visible !== visible && !(rec.seen && !rec.alive && (isFalling(mesh) || collapse(mesh, null)))) setCharacterVisible(mesh, visible);
     glider.visible = visible && rec.s === STATE_CODES.gliding && !(rec.flags & 128);
     if (!visible) continue;
     advance(rec, dt, rec.s === STATE_CODES.ground ? resolveCollisions : null);
@@ -220,7 +224,7 @@ function updateBotPuppets(dt) {
   remoteBotFrame++;
   for (const bot of bots) {
     if (bot.status === 'dead' || bot.status === 'bus' || !bot.netTarget) {
-      if (bot.mesh.visible && bot.status !== 'alive' && bot.status !== 'gliding') setCharacterVisible(bot.mesh, false);
+      if (bot.mesh.visible && !isFalling(bot.mesh) && bot.status !== 'alive' && bot.status !== 'gliding') setCharacterVisible(bot.mesh, false);
       continue;
     }
     const ground = bot.status === 'alive';

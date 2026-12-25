@@ -1,4 +1,5 @@
 import { stride, updateFlight } from './locomotion.js';
+import { toLight, solid, dissolve, updateBits } from './dissolve.js';
 import { PICK_MODEL_SCALE } from '../config/pickaxe.js';
 import { posePickaxe } from './pickaxe.js';
 import * as THREE from 'three';
@@ -117,10 +118,12 @@ function makeCharacter(outfit, weaponNames = ['SIDEARM'], variant = 0) {
 
 function setCharacterVisible(char, visible) {
   char.visible = visible;
+  if (falling.has(char)) stopFalling(char);
   char.userData.blob.visible = visible;
 }
 
 function resetRig(char, x, z, facing) {
+  if (falling.has(char)) stopFalling(char);
   const a = char.userData.anim;
   Object.assign(a, { yaw: facing, px: x, pz: z, remoteStart: null, prevY: undefined, wasAir: false, landStrength: 0, dive: 0, crouch: 0, legYaw: 0, swingPrev: -1, swingSide: 0, speed: 0, phase: 0, aim: 0, sprint: 0, air: 0, glide: 0, move: 0, recoil: 0, flash: 0, turning: false });
   char.rotation.y = facing;
@@ -141,7 +144,7 @@ function fireFx(char, strength = 1) {
 }
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), Y_AXIS = new THREE.Vector3(0, 1, 0);
 const gripTargetR = new THREE.Vector3(), gripTargetL = new THREE.Vector3();
 const _diveHand = new THREE.Vector3();
 const glideHandR = new THREE.Vector3(-0.36, 1.58, 0.05), glideHandL = new THREE.Vector3(0.36, 1.58, 0.05);
@@ -299,8 +302,12 @@ function animateCharacter(char, dt, o) {
   rig.spine.rotation.set(spineLean - run * 0.05 * a.move, spineYaw - a.legYaw - pelvisTwist + shoulders, clamp(-vs * 0.008 * a.move, -0.1, 0.1) - pelvisRoll * 0.8);
   rig.head.rotation.set(-lookPitch * 0.75 - spineLean * 0.5 + Math.sin(a.phase * 2) * 0.02 * run * groundedMove - a.dive * 0.95, headYaw - shoulders * 0.8, 0);
 
+  // --- eliminated: struck, nothing in the hands ---
+  const hit = falling.get(char);
+  if (hit) strike(char, hit);
+
   // --- weapon pose ---
-  const armed = !!o.weapon && a.glide < 0.55 && a.dive < 0.5;
+  const armed = !hit && !!o.weapon && a.glide < 0.55 && a.dive < 0.5;
   for (const name in rig.weapons) {
     const show = armed && name === o.weapon;
     rig.weapons[name].visible = show;
@@ -379,8 +386,15 @@ function animateCharacter(char, dt, o) {
     gripTargetR.lerp(_diveHand.set(-0.78, SHOULDER.y + 0.08 + flutter, -0.16), a.dive);
     gripTargetL.lerp(_diveHand.set(0.78, SHOULDER.y + 0.08 - flutter, -0.16), a.dive);
   }
+  if (hit) {
+    // the arms fly open and stay there
+    const open = 1 - Math.exp(-hit.t * 16);
+    gripTargetR.lerp(_diveHand.set(-0.74, SHOULDER.y - 0.02, 0.34 - hit.z * 0.3), open);
+    gripTargetL.lerp(_diveHand.set(0.74, SHOULDER.y - 0.16, 0.34 - hit.z * 0.3), open);
+  }
   // how each hand holds what it holds (used to orient the model's hands)
-  if (a.glide > 0.5) { rig.handR = 'glide'; rig.handL = 'glide'; }
+  if (hit) { rig.handR = 'relaxed'; rig.handL = 'relaxed'; }
+  else if (a.glide > 0.5) { rig.handR = 'glide'; rig.handL = 'glide'; }
   else if (a.dive > 0.5) { rig.handR = 'relaxed'; rig.handL = 'relaxed'; }
   else if (item && grips.l) { rig.handR = 'side'; rig.handL = drinking ? 'relaxed' : 'side'; }
   else if (melee) { rig.handR = 'pick'; rig.handL = 'pick'; }
@@ -391,9 +405,46 @@ function animateCharacter(char, dt, o) {
   if (char.userData.skin) driveSkin(char, dt);
 }
 
+/* ---------- eliminated characters: struck, then they turn into light and are gone (nobody else updates them) ---------- */
+const falling = new Map(); // character → { t, x, z, air }: seconds since the blow, and where it pushed (character space)
+const _tilt = new THREE.Quaternion(), _tiltAxis = new THREE.Vector3();
+/** Leave with a flash instead of just disappearing. `push`: where the blow sends them (world x, z). False if there is nothing to show. */
+function collapse(char, push) {
+  const a = char.userData.anim;
+  if (falling.has(char)) return true;
+  if (!char.visible || a.glide > 0.3 || a.dive > 0.3) return false;
+  const s = Math.sin(a.yaw), c = Math.cos(a.yaw), len = push ? Math.hypot(push.x, push.z) : 0;
+  const x = len > 1e-3 ? push.x / len : -s, z = len > 1e-3 ? push.z / len : -c;
+  falling.set(char, { t: 0, x: x * c - z * s, z: x * s + z * c, air: a.air > 0.5 });
+  toLight(char);
+  char.userData.blob.visible = false;
+  return true;
+}
+function stopFalling(char) {
+  falling.delete(char);
+  char.rotation.set(0, char.userData.anim.yaw, 0);
+  solid(char);
+}
+const isFalling = (char) => falling.has(char);
+/** The struck pose: thrown back in a flash, a little too far, arms open, and frozen like that. */
+function strike(char, hit) {
+  const { rig, anim: a } = char.userData, k = 1 - Math.exp(-hit.t * 17) * Math.cos(hit.t * 21);
+  char.quaternion.setFromAxisAngle(Y_AXIS, a.yaw).multiply(_tilt.setFromAxisAngle(_tiltAxis.set(hit.z, 0, -hit.x), 0.2 * k));
+  rig.spine.rotation.x += hit.z * 0.32 * k; rig.spine.rotation.z -= hit.x * 0.32 * k;
+  rig.head.rotation.x += hit.z * 0.35 * k; rig.head.rotation.z -= hit.x * 0.3 * k;
+}
+function updateFalling(dt) {
+  for (const [char, hit] of falling) {
+    hit.t += dt;
+    animateCharacter(char, dt, { facing: char.userData.anim.yaw, pitch: 0, aim: 0, weapon: null, reload: -1, airborne: hit.air });
+    if (dissolve(char, hit.t, dt)) setCharacterVisible(char, false);
+  }
+  updateBits(dt);
+}
+
 function muzzleWorld(char, weapon, out) {
   const muzzle = char.userData.rig.muzzles[weapon] || char.userData.rig.muzzles[Object.keys(char.userData.rig.muzzles)[0]];
   return muzzle.getWorldPosition(out);
 }
 
-export { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld };
+export { makeCharacter, setCharacterVisible, resetRig, placeBlob, fireFx, animateCharacter, muzzleWorld, collapse, isFalling, updateFalling };

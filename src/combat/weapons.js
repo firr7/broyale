@@ -127,12 +127,15 @@ function tryShoot(held = false) {
   if (weapon.melee) { swingPickaxe(); return; }
   if (match.time - player.lastShot < weapon.rate) return;
   if (player.ammo <= 0) {
+    if (held && player.dry) return; // (one click when it runs out, not one per missing shot)
+    player.dry = true;
     player.lastShot = match.time;
     if (sounds.dry) playSample('dry', { volume: 0.7 });
     startReload();
     return;
   }
   player.lastShot = match.time;
+  player.dry = false;
   player.ammo--;
   fireFx(playerMesh, weapon.kick.pose);
   kickAim(player.recoil, weapon.kick, player.aiming, player.crouching);

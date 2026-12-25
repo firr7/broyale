@@ -6,6 +6,7 @@ import { player } from './player.js';
 import { match } from './session.js';
 import { input } from '../input/state.js';
 import { ui } from '../ui/dom.js';
+import { freeMouse } from '../ui/hud.js';
 import { clearDrops } from '../gameplay/loot.js';
 import { setInventoryOpen } from '../gameplay/inventory.js';
 import { clearMarkers, setMapOpen } from '../ui/map.js';
@@ -24,14 +25,14 @@ function toMenu() {
     if (inMatch && net.role === 'client') sendHost({ t: 'quit' });
   }
   net.online = false;
+  match.state = 'menu'; // (first: the panels that close below don't take the mouse again)
   clearRemotes();
   setInventoryOpen(false);
   clearDrops();
   player.using = null;
-  match.state = 'menu';
   setMapOpen(false, false);
   clearMarkers();
-  document.exitPointerLock?.();
+  freeMouse();
   input.fireHeld = false;
   input.aimHeld = false;
   ui.hud.classList.add('hidden');

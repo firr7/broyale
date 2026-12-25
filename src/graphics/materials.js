@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { lookKind } from './look/materials.js';
 
-const mat = (color, roughness = 0.85) => new THREE.MeshStandardMaterial({ color, roughness });
-const flatMat = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
+const mat = (color, roughness = 0.85) => lookKind(new THREE.MeshStandardMaterial({ color, roughness }), 'surface');
+const flatMat = (color, roughness = 0.9, kind = 'surface') => lookKind(new THREE.MeshStandardMaterial({ color, roughness, flatShading: true }), kind);
 /**
  * A built-in model (see tools/prep-model.mjs): its parts as geometries with the colours baked into the vertices,
  * each part "metal" or "matte". Decoded once; callers clone what they change.
@@ -43,16 +44,16 @@ const mats = {
   wood: mat('#947453'), darkWood: mat('#4d3a2c'), metal: mat('#414b43'),
   interiorWood: mat('#8a6343'), linen: mat('#e4dcc6'), pillow: mat('#f2ecdc'), rug: mat('#8a5a46'), rugTrim: mat('#d4b06a'),
   cushion: mat('#5f7d8c'), ceiling: mat('#e2d6bb'), soot: mat('#1d1a17'),
-  floorboards: new THREE.MeshStandardMaterial({ color: '#9a7a56', roughness: 0.92 }),
+  floorboards: mat('#9a7a56', 0.92),
   glass: new THREE.MeshStandardMaterial({ color: '#bfe6e6', roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false }),
   lamp: new THREE.MeshStandardMaterial({ color: '#ffd08a', emissive: '#ffb257', emissiveIntensity: 2.2, roughness: 0.4 }),
   gold: new THREE.MeshStandardMaterial({ color: '#e8b857', emissive: '#d18128', emissiveIntensity: 0.35, roughness: 0.4 }),
-  leaf: flatMat('#ffffff', 0.95), needles: flatMat('#ffffff', 0.95), bush: flatMat('#ffffff', 1),
+  leaf: flatMat('#ffffff', 0.95, 'leaf'), needles: flatMat('#ffffff', 0.95, 'leaf'), bush: flatMat('#ffffff', 1, 'leaf'),
 };
 
 const doubleMats = new Map();
 const doubleMat = (hex) => {
-  if (!doubleMats.has(hex)) doubleMats.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, side: THREE.DoubleSide }));
+  if (!doubleMats.has(hex)) doubleMats.set(hex, lookKind(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, side: THREE.DoubleSide }), 'surface'));
   return doubleMats.get(hex);
 };
 const glowMats = new Map();
@@ -65,7 +66,7 @@ const glowMat = (hex, emissive, intensity = 1.2) => {
 const matCache = new Map();
 const stdMat = (color, roughness = 0.75, metalness = 0) => {
   const key = `${color}|${roughness}|${metalness}`;
-  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+  if (!matCache.has(key)) matCache.set(key, lookKind(new THREE.MeshStandardMaterial({ color, roughness, metalness }), metalness > 0.2 ? '' : 'surface'));
   return matCache.get(key);
 };
 
