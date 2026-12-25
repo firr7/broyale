@@ -52,7 +52,7 @@ let lastShadowAt = -1e9, nextMapAt = 0;
 function frame(render) {
   lastFrameAt = performance.now();
   const dt = Math.min(clock.getDelta(), 0.1);
-  const playing = match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate';
+  const playing = inMatch();
   clouds.rotation.y += dt * 0.004;
   for (const tick of animatedProps) tick(dt);
   updateBusSound();
@@ -152,15 +152,17 @@ function viewScene() {
 }
 
 /*
- * Browsers stop requestAnimationFrame in hidden tabs. If the host of an online match switches tab (to send the code
- * on a chat app, say) the match would freeze for everybody, so while hidden a worker's timer (which browsers don't
- * pause) keeps the simulation and the network going, without drawing.
+ * Browsers stop requestAnimationFrame in hidden tabs. An online match goes on for the others, though: the host runs it
+ * for everybody (they may switch tab to send the code on a chat app, say), and a guest must still get off the bus, land
+ * and feel the storm (frozen, they could never be eliminated and the match would never end). So while hidden a worker's
+ * timer (which browsers don't pause) keeps the simulation and the network going, without drawing.
  */
+const inMatch = () => match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate';
 let backgroundTicker = null;
 function setBackgroundTicking(on) {
   if (on && !backgroundTicker) {
     // only when the browser really stopped drawing (some keep animation frames going in hidden tabs)
-    const tick = () => { if (document.hidden && performance.now() - lastFrameAt > 45) frame(false); };
+    const tick = () => { if (document.hidden && net.online && inMatch() && performance.now() - lastFrameAt > 45) frame(false); };
     try {
       const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50);'], { type: 'text/javascript' }));
       const worker = new Worker(url);
@@ -186,7 +188,8 @@ function setBackgroundTicking(on) {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  setBackgroundTicking(document.hidden && net.online && net.role === 'host' && (match.state === 'bus' || match.state === 'gliding' || match.state === 'ground' || match.state === 'spectate'));
+  // (a guest may be away already when the leader starts the match)
+  setBackgroundTicking(document.hidden && (net.role === 'client' || (net.online && inMatch())));
 });
 
 export { animate, perfStats };

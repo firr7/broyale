@@ -336,6 +336,30 @@ try {
   // Only the host runs the storm: guests are told about it too.
   await host.evaluate(() => { g.storm.stageTime = 1e4; });
   await waitBoth(() => g.storm.stage === 'shrink' && document.querySelector('#toast').textContent === 'THE STORM IS CLOSING IN');
+  // A guest looking at another tab still plays: the storm hurts them like anyone (frozen, they could never be out).
+  await guest.evaluate(() => {
+    const draw = window.requestAnimationFrame;
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    window.requestAnimationFrame = f => {
+      window.showAgain = () => { window.requestAnimationFrame = draw; draw(f); };
+      return 1;
+    };
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await host.evaluate(() => {
+    g.player.god = true;
+    Object.assign(g.storm, { stage: 'final', radius: 1 });
+    g.storm.center.set(0, 0);
+  });
+  await guest.waitForFunction(() => g.storm.stage === 'final' && window.showAgain, null, { polling: 100 });
+  const unhurt = await guest.evaluate(() => g.player.health);
+  await guest.waitForFunction(health => g.player.health < health, unhurt, { polling: 100 });
+  await guest.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    window.showAgain();
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  console.log('A guest in another tab still feels the storm');
   await guest.evaluate(() => g.toMenu());
   await host.waitForFunction(() => g.match.state === 'result');
   assert.equal(await host.evaluate(() => __game.vsInfo().place), '#1');
