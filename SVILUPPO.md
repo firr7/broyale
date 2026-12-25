@@ -30,7 +30,10 @@ Tutti i percorsi nella tabella partono da `src/`.
 | Tasti e impostazioni | `input/bindings.js` | `input/controls.js` (`startAction`), `input/state.js` (`isDown`), `ui/keybinds.js`, `ui/options.js` |
 | Bus, paracadutismo e deltaplano | `match/drop.js`, `gameplay/movement.js` | `match/storm.js` (altezza del bus), `ai/squad.js`, `ai/update.js`, `character/avatar.js` (posa) |
 | Piccone a due mani | `config/pickaxe.js`, `character/pickaxe.js` | `graphics/weapons.js`, `character/avatar.js`, `character/skin.js` |
-| Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js` |
+| Personaggio, animazioni, armi 3D | `character/avatar.js`, `character/skin.js` | `character/body.js`, `graphics/weapons.js`, `character/dissolve.js` (eliminazione) |
+| Grafica: luci, ombre, cielo, mare, erba, colori | `graphics/look/index.js` | `graphics/look/materials.js`, `look/shared.js`, `look/sky.js`, `look/grass.js`, `look/post.js`, `building/shadows.js`, `engine/gpu.js` |
+| Schermata di caricamento | `main.js`, `game.js` | `engine/warmup.js`, `../index.html` (`#loading`) |
+| Mouse catturato, Esc, rotella | `input/controls.js`, `ui/hud.js` (`tryLock`, `freeMouse`) | `input/state.js`, `input/wheel.js` |
 | Inventario e interfaccia | `gameplay/inventory.js`, `ui/inventory.js` | `ui/hud.js`, `ui/map.js`, `style.css`, `../index.html` |
 | Lobby: palco e squadra in 3D | `graphics/lobbyStage.js` | `network/lobby.js` (`setStageMembers`, `addAiMember`), `graphics/camera.js`, `engine/loop.js`, `style.css` (`.stage-tag`, `.stage-plus`) |
 | Partite online | `network/lobby.js`, `network/sync.js` | `network/session.js`, `network/protocol.js`, `network/loot.js`, `network/botStream.js`, `network/motion.js` |
@@ -49,14 +52,39 @@ La spiaggia fa parte del terreno. La fascia di acqua bassa segue la quota del ma
 
 ## Come si svolge una partita
 
-1. Il browser importa i moduli da `main.js`. Alcuni creano oggetti Three.js o registrano eventi all’importazione. `makeWorld()` genera le isole una volta. `loadPlayerModel()` avvia il caricamento del personaggio.
+1. `main.js` mostra la schermata di caricamento e importa `game.js`. Alcuni moduli creano oggetti Three.js o registrano eventi all’importazione. `load()` crea le isole, prepara linee di vista e mappe, scarica personaggio, suoni e caratteri, poi chiama `engine/warmup.js` e avvia il ciclo. Se un file manca si gioca lo stesso; su una connessione lentissima la lobby si apre comunque dopo 20 secondi.
 2. `match/lifecycle.js` prepara ogni round. Mantieni qui il ripristino degli stati che devono sopravvivere solo per una partita. La scelta del menu è `match.lobbyMode`, la modalità effettiva è `match.mode`.
 3. `engine/loop.js` aggiorna giocatore, simulazione, rete, interfaccia e rendering. L’host calcola bot e tempesta. Gli ospiti ricevono gli aggiornamenti. I tempi della simulazione sono espressi in secondi.
 4. `match/result.js` gestisce il risultato. `match/menu.js` riporta alla lobby. Per verificare un ripristino, gioca due round consecutivi senza ricaricare la pagina.
 
-Nel menu `engine/loop.js` disegna `lobbyScene` di `graphics/lobbyStage.js` al posto dell’isola. L’isola viene disegnata una volta all’avvio da una vista alta, e di nuovo quando arriva il modello del personaggio, così shader e ombre sono pronti per la prima partita. Il palco ha personaggi propri: tu nello slot 0, gli altri nell’ordine della lobby. L’AI numero k usa l’aspetto del bot k della partita. La camera cerca il rettangolo lasciato libero da `.lobby-right`, `.beta-card` e `.lobby-news` e vi inquadra il gruppo. Se il rettangolo è troppo piccolo, come su un telefono in verticale con la squadra aperta, il gruppo resta dietro i pannelli senza nomi. In Squad e Versus la classe `party` su `#menu` nasconde la scheda delle novità.
+Nel menu `engine/loop.js` disegna `lobbyScene` di `graphics/lobbyStage.js` al posto dell’isola. L’isola viene preparata per intero durante il caricamento (`engine/warmup.js`), e di nuovo se si cambia livello grafico o se il modello del personaggio arriva in ritardo. Il palco ha personaggi propri: tu nello slot 0, gli altri nell’ordine della lobby. L’AI numero k usa l’aspetto del bot k della partita. La camera cerca il rettangolo lasciato libero da `.lobby-right`, `.beta-card` e `.lobby-news` e vi inquadra il gruppo. Se il rettangolo è troppo piccolo, come su un telefono in verticale con la squadra aperta, il gruppo resta dietro i pannelli senza nomi. In Squad e Versus la classe `party` su `#menu` nasconde la scheda delle novità.
 
 Il progetto mantiene una scena e una partita attiva per scheda. I moduli condividono stato tramite import espliciti. Per estendere il gioco, tieni le regole indipendenti da DOM e renderer quando possibile. Se due moduli richiedono funzioni l’uno dell’altro, estrai i dati comuni o passa il comportamento come parametro.
+
+## Grafica
+
+`graphics/look/index.js` mette insieme i pezzi e disegna l’isola (`drawIsland`). `LEVELS` dice cosa accende ogni livello.
+
+| Livello | Come disegna |
+| --- | --- |
+| HIGH | In un’immagine intermedia ad alta precisione con bordi levigati, poi ombre negli angoli, bagliore, raggi del sole e colori finali (`post.js`). Risoluzione fino a 1,5×. |
+| BALANCED | Direttamente sullo schermo. I colori finali sono gli stessi di HIGH, calcolati nei materiali (`GRADE` in `post.js`, usato come `CustomToneMapping`). Niente bagliore. |
+| FAST | Direttamente sullo schermo al 75% della risoluzione, con shader ridotti (`#ifdef LOOK_LITE`), senza erba né ombre nitide vicino al giocatore. |
+
+Chi non ha mai scelto un livello parte da quello suggerito da `engine/gpu.js` in base al nome della scheda video.
+
+- **Materiali.** Ogni `MeshStandardMaterial` riceve foschia, ombre delle nuvole e doppia ombra del sole. `lookKind(materiale, tipo)` aggiunge l’aspetto di terreno, mare, foglie, muri, personaggi. Le varianti sono in `KINDS`.
+- **Ombre.** Una mappa copre tutta l’isola e viene disegnata una volta. Una seconda, nitida, segue il giocatore. Quando si costruisce o si rompe qualcosa si ridisegna solo il riquadro interessato: `takeShadowWork` in `building/shadows.js`, poi `refreshShadows`.
+- **Ordine di disegno.** Case, alberi e personaggi, poi terreno (`renderOrder` 1), mare (2) e cielo (3), così non si calcolano pixel che verranno coperti.
+- **Nuovi oggetti trasparenti a doppia faccia.** Aggiungi `forceSinglePass: true`. Altrimenti Three.js li disegna due volte e ricalcola lo shader a ogni passata.
+- **Materiali di oggetti istanziati.** Non condividerli con oggetti singoli: ogni alternanza fa ricalcolare lo shader.
+- **Una sola luce puntiforme.** `interiorLight` in `graphics/camera.js` è prestata al bus. Aggiungere o togliere luci fa ricompilare tutti gli shader.
+
+Regola generale: in partita non si crea nessuno shader e non si carica nessuna geometria. Tutto ciò che può comparire deve essere nella scena, anche nascosto, prima di `warmUp`. Se aggiungi un oggetto creato al volo, aggiungine un esemplare in `steps()` di `engine/warmup.js`.
+
+## Mouse ed Esc
+
+Il browser libera il mouse da solo quando si preme Esc, e lo fa di nuovo quando il tasto si alza. Per questo `tryLock()` aspetta il rilascio di Esc (`input.escHeld`) prima di ricatturarlo, e `freeMouse()` segna quando siamo noi a lasciarlo per aprire un pannello. Se il mouse si libera senza quel segno, è stato Esc e si apre il menu di gioco. Dopo Esc, Chrome rifiuta la cattura per circa 1,3 secondi: si riprova da soli. Queste regole si possono provare solo in una finestra vera, perché il browser senza finestra non gestisce Esc.
 
 ## Corsa, sprint e salto
 
@@ -106,6 +134,8 @@ Il test ricompila, avvia un server locale temporaneo e verifica il modello del p
 
 Il test Chromium prova anche un telefono in orizzontale da 667 px. Un dito tiene la freccia avanti mentre un altro gira la visuale, e la barra degli oggetti resta lontana dai pulsanti touch.
 
+`npm run build:standalone` crea `dist-standalone/index.html`, un file unico che si apre senza server, utile per far provare una modifica al proprietario.
+
 `npm run test:matches` fa giocare ai bot partite intere: Solo, Squad con 3 compagni IA, Versus con 5 avversari IA e un’altra Solo senza ricaricare. Ogni fotogramma vale 0,1 s di gioco e non si disegna nulla. Il giocatore è invulnerabile e resta dove atterra, quindi alcune partite durano più dei 7 minuti della tempesta: l’ultimo bot deve uscire dalla zona per cercarlo. Il test fallisce per errori nella pagina, posizioni non numeriche, bot sotto il terreno, partite che non finiscono o oggetti della scena che crescono fra due partite. Richiede circa 7 minuti.
 
 Il test multiplayer usa due pagine Chromium e sostituisce PeerJS solo nel server Vite di prova. Usa 75 ms di latenza per tratta, scarta un campione di posizione ogni quattro e simula una coda piena. Il confronto del bottino attende le posizioni di arrivo confermate e le risposte alle raccolte automatiche. Verifica anche una rivincita senza ricaricare. Il test di produzione conserva il rendering. Quello di rete lo disabilita per isolare la simulazione.
@@ -122,7 +152,8 @@ Il test multiplayer usa due pagine Chromium e sostituisce PeerJS solo nel server
 - Nel test sintetico con 380 forzieri e 2.000 ricerche, la griglia ha esaminato 28.829 candidati contro 760.000, con lo stesso risultato per ogni ricerca. Il dato riguarda le ricerche e non permette di stimare gli FPS.
 - Il confronto con la versione iniziale ha confermato 143 edifici, 4.526 elementi distruttibili e 3.000 campioni di altezza identici. Le prove locali della sincronizzazione con trasporto simulato hanno coperto l’ingresso e il muro condiviso. La connessione WebRTC diretta è scaduta nell’ambiente di prova.
 - Le chiome degli alberi e le nuvole usano `graphics/sharedVertices.js`. Three.js costruisce le sfere sfaccettate (`IcosahedronGeometry` con dettaglio 1) con tre vertici per triangolo. Una chioma passa da 240 a 42 vertici con gli stessi triangoli, posizioni e normali. Per le 1.950 chiome sono circa 386.000 vertici in meno a ogni fotogramma. Vale solo per materiali senza texture, perché le coordinate UV vengono eliminate.
-- Misura di dicembre 2026, a terra in Chromium a 1280×720: circa 800.000 triangoli e 90–115 chiamate di disegno per fotogramma, con qualsiasi livello grafico. Il livello `fast` riduce solo la risoluzione. Vegetazione (circa 290.000 triangoli) e terreno (156.000) vengono disegnati per intero anche dietro la camera, perché Three.js scarta solo oggetti interi. Dividerli in riquadri da 150–250 m dimezzerebbe i triangoli della vegetazione, ma aggiungerebbe 80–160 chiamate di disegno: va valutato con un profilo su telefono. I grandi pezzi uniti degli edifici non condividono i vertici (fino al 35% in più, in un caso il 77%). La distruzione però nasconde i pezzi per intervalli di vertici, quindi indicizzarli richiede un altro metodo per nasconderli.
+- Misura di dicembre 2026, a terra in Chromium a 1280×720: circa 800.000 triangoli e 90–115 chiamate di disegno per fotogramma, con qualsiasi livello grafico, prima della nuova grafica. Vegetazione (circa 290.000 triangoli) e terreno (156.000) vengono disegnati per intero anche dietro la camera, perché Three.js scarta solo oggetti interi. Dividerli in riquadri da 150–250 m dimezzerebbe i triangoli della vegetazione, ma aggiungerebbe 80–160 chiamate di disegno: va valutato con un profilo su telefono. I grandi pezzi uniti degli edifici non condividono i vertici (fino al 35% in più, in un caso il 77%). La distruzione però nasconde i pezzi per intervalli di vertici, quindi indicizzarli richiede un altro metodo per nasconderli.
+- Misure del 25 dicembre 2026 con rendering software, quindi solo confronti e non FPS (640×360, media di cinque viste, millisecondi per fotogramma): versione pubblicata FAST 267, BALANCED 342, HIGH 288; nuova grafica FAST 248, BALANCED 629, HIGH 747. La memoria usa-e-getta creata in partita è scesa da 178 a 105 KB per fotogramma. Mappe e linee di vista preparate nel caricamento tolgono dalla partita tre pause da 16–32 ms.
 - In un profilo della CPU durante una partita accelerata con 30 bot, la logica di gioco richiede in media 0,9 ms per fotogramma (massimo 10 ms). Il limite è la grafica, non la simulazione.
 - Vite produce file separati per Three.js, codice di gioco, PeerJS e debug. Il pacchetto Three.js supera la soglia di avviso di 500 kB. La separazione consente di riusare il file nella cache HTTP quando il suo contenuto resta invariato. Il primo caricamento richiede comunque il motore 3D.
 
