@@ -1334,3 +1334,13 @@ kbd[hidden] { display: none !important; }
 @media (min-width: 701px) and (max-height: 620px) {
   .lobby-right { max-height: calc(100% - 64px); }
 }
+
+/* computers: a message ("CHEST OPENED…") never covers what E does, and that never hides under the controls list */
+@media (pointer: fine) and (min-height: 501px) {
+  .interact-prompt { z-index: 1; }
+  .toast { top: auto; bottom: calc(30% + 44px); }
+}
+@media (pointer: fine) and (min-height: 501px) and (max-height: 1000px) {
+  .interact-prompt { bottom: 24%; }
+  .toast { bottom: calc(24% + 42px); }
+}
