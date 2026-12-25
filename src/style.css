@@ -1323,3 +1323,14 @@ kbd[hidden] { display: none !important; }
   .ammo-readout { max-width: calc(100vw - 164px - 264px); }
   .ammo-readout b, .ammo-readout small { font-size: 12px; }
 }
+
+/* lobby: however many players there are, the modes and PLAY stay in sight. Only the list scrolls, and nothing climbs
+   over the top bar (on a laptop PLAY used to end up below the window in Squads and Versus) */
+@media (min-width: 701px) {
+  .lobby-right { max-height: calc(94.5% - 68px); overflow: visible; }
+  .lobby-right > * { flex: none; }
+  .lobby-right > .squad-lobby { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.35) transparent; }
+}
+@media (min-width: 701px) and (max-height: 620px) {
+  .lobby-right { max-height: calc(100% - 64px); }
+}
