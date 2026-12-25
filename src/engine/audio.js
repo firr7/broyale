@@ -44,7 +44,7 @@ function loadSounds() {
     let url;
     try { url = new URL(path, document.baseURI).href; } catch { return; }
     await loadBinary(url)
-      .then((data) => new Promise((resolve, reject) => decoder.decodeAudioData(data, resolve, reject)))
+      .then((data) => new Promise((resolve, reject) => { decoder.decodeAudioData(data, resolve, reject)?.catch?.(() => {}); }))
       .then((buffer) => { sounds[name] = buffer; })
       .catch(() => { /* keep the built-in synthesized sound */ });
   });
