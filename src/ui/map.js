@@ -12,7 +12,7 @@ import { bus, bots } from '../match/actors.js';
 import { player } from '../match/player.js';
 import { match, busRoute, markers } from '../match/session.js';
 import { input } from '../input/state.js';
-import { ui, mapCtx, fullMapCtx, FULL_MAP, squadColors } from './dom.js';
+import { ui, mapCtx, fullMapCtx, FULL_MAP, squadColors, setText } from './dom.js';
 import { tryLock, freeMouse } from './hud.js';
 import { net } from '../network/session.js';
 import { STATE_CODES } from '../network/protocol.js';
@@ -282,10 +282,10 @@ const waypointEls = markerColors.map((color) => {
 });
 const waypointVec = new THREE.Vector3();
 function updateWaypoints() {
-  waypointEls.forEach((el) => el.classList.add('hidden'));
-  if (match.state === 'menu') return;
-  for (const marker of markers) {
-    const el = waypointEls[marker.slot];
+  waypointEls.forEach((el, slot) => {
+    const marker = match.state === 'menu' ? null : markers.find((m) => m.slot === slot);
+    el.classList.toggle('hidden', !marker);
+    if (!marker) return;
     waypointVec.set(marker.x, terrainY(marker.x, marker.z) + 8, marker.z).project(camera);
     let sx = waypointVec.x, sy = waypointVec.y;
     if (waypointVec.z > 1) {
@@ -297,9 +297,8 @@ function updateWaypoints() {
     }
     el.style.left = `${(sx * 0.5 + 0.5) * innerWidth}px`;
     el.style.top = `${(-sy * 0.5 + 0.5) * innerHeight}px`;
-    el.lastChild.textContent = `${Math.round(Math.hypot(marker.x - player.pos.x, marker.z - player.pos.z))} m`;
-    el.classList.remove('hidden');
-  }
+    setText(el.lastChild, `${Math.round(Math.hypot(marker.x - player.pos.x, marker.z - player.pos.z))} m`);
+  });
 }
 
 /* ---- full-screen map (M) ---- */
