@@ -17,7 +17,7 @@ Per una chat con accesso a GitHub puoi incollare questa richiesta, completando l
 
 ## Ultimo passaggio di consegne
 
-25 dicembre 2026. PR in bozza dal ramo `claude/test-notturni`, da unire a `main` solo se il proprietario è d’accordo. Parte da `main` con le PR 28, 29 e 30 (corsa, sprint, salto, console, impostazioni, tasti) e contiene anche tutta la [PR 27](https://github.com/firr7/broyale/pull/27), che si può chiudere una volta unita questa. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
+25 dicembre 2026. [PR 31](https://github.com/firr7/broyale/pull/31) in bozza dal ramo `claude/test-notturni`, da unire a `main` solo se il proprietario è d’accordo. Parte da `main` con le PR 28, 29 e 30 (corsa, sprint, salto, console, impostazioni, tasti) e contiene anche tutta la [PR 27](https://github.com/firr7/broyale/pull/27), che si può chiudere una volta unita questa. Per verificare l’ultima versione pubblicata confronta la [cronologia di main](https://github.com/firr7/broyale/commits/main/) con le [esecuzioni di Pages](https://github.com/firr7/broyale/actions/workflows/main.yml).
 
 **Per ora il gioco è pensato solo per computer.** I comandi touch restano e i test li provano, ma non vanno sviluppati finché il proprietario non lo chiede.
 
