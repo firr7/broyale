@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { $ } from '../ui/query.js';
-import { gpuName, suggestedLevel } from './gpu.js';
+import { gpuName, startLevel, suggestedLevel } from './gpu.js';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#94d3ef');
@@ -45,13 +45,14 @@ const raycaster = new THREE.Raycaster();
 
 /* ---- player options (saved in this browser) ---- */
 const SETTINGS_KEY = 'skyfall-settings';
-const DEFAULT_SETTINGS = { sens: 1, aimSens: 0.6, fov: 64, volume: 0.8, invert: false, hints: false, graphics: 'high' };
+const DEFAULT_SETTINGS = { sens: 1, aimSens: 0.6, fov: 64, volume: 0.8, invert: false, hints: false, graphics: 'high', picked: false }; // (picked: the graphics level was chosen by hand)
 DEFAULT_SETTINGS.graphics = suggestedLevel(gpuName(renderer.getContext())); // (HIGH, or less on a laptop's built-in graphics)
 const settings = { ...DEFAULT_SETTINGS };
 try {
   const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
   for (const key in settings) if (typeof saved?.[key] === typeof settings[key]) settings[key] = saved[key]; // (anything damaged: the default)
 } catch { /* storage unavailable */ }
+settings.graphics = startLevel(settings, DEFAULT_SETTINGS.graphics);
 function applyGraphics() {
   if (!(settings.graphics in GRAPHICS)) settings.graphics = 'high';
   if (graphicsLevel === settings.graphics && renderer.getPixelRatio() === renderPixelRatio()) return;

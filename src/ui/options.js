@@ -124,6 +124,7 @@ $('#opt-hints').addEventListener('click', () => { settings.hints = !settings.hin
 $('#opt-gfx').addEventListener('click', () => {
   const order = ['high', 'balanced', 'fast'];
   settings.graphics = order[(order.indexOf(settings.graphics) + 1) % order.length];
+  settings.picked = true;
   applyGraphics();
   syncOptions();
   saveSettings();
