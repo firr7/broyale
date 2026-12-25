@@ -32,7 +32,7 @@ function enterSpectate() {
   const target = spectateTarget();
   if (match.mode === 'versus') updatePhase('ELIMINATED', target ? `Spectating ${target.name}` : 'Waiting for the match to end');
   else updatePhase('ELIMINATED', target ? `Spectating ${target.name} — your squad fights on` : 'Your squad fights on');
-  ui['interact-prompt'].classList.add('hidden');
+  for (const id of ['interact-prompt', 'crouch-tag']) ui[id].classList.add('hidden');
   showToast('YOU WERE ELIMINATED · SPECTATING');
 }
 

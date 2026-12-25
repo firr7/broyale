@@ -161,7 +161,7 @@ function startMatch(netStart = null) {
   closePause();
   setHintsOpen(settings.hints);
   ui['bus-banner'].classList.remove('hidden');
-  ui['landed-banner'].classList.add('hidden');
+  for (const id of ['landed-banner', 'crouch-tag']) ui[id].classList.add('hidden');
   ui['touch-controls'].classList.toggle('hidden', matchMedia('(pointer: fine)').matches);
   ui['storm-overlay'].classList.remove('active');
   ui['storm-warning'].classList.add('hidden');

@@ -2,10 +2,10 @@ import { sendHost } from '../network/transport.js';
 import { indicateHit, shieldBreak } from '../ui/damage.js';
 import { setCharacterVisible, collapse } from '../character/avatar.js';
 import { playerMesh } from '../match/actors.js';
-import { playTone } from '../engine/audio.js';
+import { cancelReload, playTone } from '../engine/audio.js';
 import { player } from '../match/player.js';
 import { match } from '../match/session.js';
-import { ui } from '../ui/dom.js';
+import { ui, setStyle } from '../ui/dom.js';
 import { showToast, syncHud } from '../ui/hud.js';
 import { finishMatch } from '../match/result.js';
 import { cancelUse } from '../gameplay/cancelUse.js';
@@ -52,6 +52,8 @@ function damagePlayer(amount, source = 'bot', by = '', byName = '', from = null)
       else creditElimination(by, net.myId);
     }
     cancelUse();
+    cancelReload();
+    setStyle(ui['reload-bar'], 'width', '0%');
     // your squad fights on (friends or AI teammates still alive): spectate them
     if ((net.online && (isClient() || humansAlive() > 0 || match.mode === 'versus')) || matesAlive() > 0) enterSpectate();
     else if (isOnlineHost()) hostEnd(false, source);
