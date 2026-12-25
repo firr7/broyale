@@ -5,6 +5,7 @@ import { input } from '../input/state.js';
 import { ui } from '../ui/dom.js';
 import { showToast, updatePhase } from '../ui/hud.js';
 import { setInventoryOpen } from '../gameplay/inventory.js';
+import { setMapOpen } from '../ui/map.js';
 import { net } from '../network/session.js';
 import { STATE_CODES } from '../network/protocol.js';
 
@@ -24,6 +25,7 @@ function spectateTarget() {
 
 function enterSpectate() {
   setInventoryOpen(false);
+  if (input.mapOpen) setMapOpen(false);
   match.state = 'spectate';
   if (!isFalling(playerMesh)) setCharacterVisible(playerMesh, false);
   playerGlider.visible = false;
