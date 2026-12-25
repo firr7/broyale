@@ -42,7 +42,9 @@ function setNetStatus(kind) {
   el.className = `net-status ${kind}`;
 }
 
+let attempt = null; // the JOIN in progress: a newer one, or leaving, makes it void
 function leaveNetwork() {
+  attempt = null;
   clearTimeout(net.joinTimer);
   for (const conn of net.conns.values()) { try { conn.close(); } catch { /* ignore */ } }
   net.conns.clear();
@@ -234,11 +236,13 @@ async function joinSquad() {
   if (!netSupported) { joinStatus("This browser can't connect to other players (WebRTC is unavailable).", 'warn'); return; }
   joinStatus(`Looking for squad ${code}…`);
   leaveNetwork();
+  const mine = attempt = {};
   net.role = 'client';
   net.joinCode = code;
   renderLobby();
   let Peer;
-  try { Peer = await loadPeer(); } catch { failJoin("Couldn't load the online module. Check your connection and try again."); return; }
+  try { Peer = await loadPeer(); } catch { if (mine === attempt) failJoin("Couldn't load the online module. Check your connection and try again."); return; }
+  if (mine !== attempt) return; // (on a slow connection: left, or joined again, in the meantime)
   const peer = new Peer(undefined, peerOptions());
   net.peer = peer;
   peer.on('open', (id) => {
