@@ -67,7 +67,7 @@ Il progetto mantiene una scena e una partita attiva per scheda. I moduli condivi
 
 | Livello | Come disegna |
 | --- | --- |
-| HIGH | In un’immagine intermedia ad alta precisione con bordi levigati, poi ombre negli angoli, bagliore, raggi del sole e colori finali (`post.js`). Risoluzione fino a 1,5×. |
+| HIGH | In un’immagine intermedia ad alta precisione con bordi levigati, poi ombre negli angoli, bagliore, raggi del sole e colori finali (`post.js`). Risoluzione fino a 1,5×. Se la scheda non sa disegnare in immagini HDR passa direttamente dallo schermo, come BALANCED. |
 | BALANCED | Direttamente sullo schermo. I colori finali sono gli stessi di HIGH, calcolati nei materiali (`GRADE` in `post.js`, usato come `CustomToneMapping`). Niente bagliore. |
 | FAST | Direttamente sullo schermo al 75% della risoluzione, con shader ridotti (`#ifdef LOOK_LITE`), senza erba né ombre nitide vicino al giocatore. |
 

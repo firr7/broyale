@@ -38,6 +38,7 @@ async function start() {
 start().catch((error) => {
   console.error('The game could not be loaded', error);
   loading.classList.add('failed');
-  label.textContent = 'COULD NOT LOAD THE GAME';
+  const canDraw = document.createElement('canvas').getContext('webgl2');
+  label.textContent = canDraw ? 'COULD NOT LOAD THE GAME' : '3D GRAPHICS ARE OFF IN THIS BROWSER · TURN ON HARDWARE ACCELERATION';
   loading.querySelector('button').addEventListener('click', () => location.reload());
 });
