@@ -20,6 +20,14 @@ function initAudio() {
   if (audioCtx) loadSounds();
 }
 
+/* In another tab the match stops, but sounds would not: the bus engine or the wind went on humming for as long as you
+   were away. And whatever an online leader's match plays in the meantime must not all go off when you come back. */
+let asleep = false;
+document.addEventListener('visibilitychange', () => {
+  asleep = document.hidden;
+  if (asleep) audioCtx?.suspend?.(); else audioCtx?.resume?.();
+});
+
 /* ---- MP3 samples in public/sounds ---- */
 const SOUND_FILES = {
   storm: './sounds/storm.mp3', exit: './sounds/exit.mp3', dive: './sounds/dive.mp3',
@@ -53,7 +61,7 @@ function loadSounds() {
 let voices = 0;
 function playSample(name, { volume = 1, rate = 1, offset = 0, duration, when = 0, distance = 0 } = {}) {
   const buffer = sounds[name];
-  if (!audioCtx || !buffer || volume <= 0.005) return null;
+  if (!audioCtx || asleep || !buffer || volume <= 0.005) return null;
   // a big fight far away can fire dozens of shots a second: past a few voices, quiet ones are skipped (phones' audio crackles otherwise)
   if (voices > 24 && volume < 0.35) return null;
   voices++;
@@ -127,7 +135,7 @@ const audioOut = () => {
 };
 
 function playShot(volume = 0.3, heavy = false) {
-  if (!audioCtx || volume <= 0.01) return;
+  if (!audioCtx || asleep || volume <= 0.01) return;
   const t = audioCtx.currentTime;
   const src = audioCtx.createBufferSource();
   src.buffer = noiseBuffer;
@@ -143,7 +151,7 @@ function playShot(volume = 0.3, heavy = false) {
   src.stop(t + 0.3);
 }
 function playTone(freq, duration = 0.08, volume = 0.12, type = 'square', delay = 0) {
-  if (!audioCtx) return;
+  if (!audioCtx || asleep) return;
   const t = audioCtx.currentTime + delay;
   const osc = audioCtx.createOscillator();
   osc.type = type;
