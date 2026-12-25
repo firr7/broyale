@@ -23,6 +23,10 @@ const LEVELS = {
   balanced: { nearShadows: !coarse, grass: coarse ? 0.25 : 0.5, env: false, post: false, graded: true, ao: false, bloom: false, rays: false, samples: 0 },
   fast: { nearShadows: false, grass: 0, env: false, post: false, graded: false, ao: false, bloom: false, rays: false, samples: 0 },
 };
+// HIGH is drawn into an HDR picture first: on the few cards that can't (the screen would stay black), straight to the screen
+if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) {
+  Object.assign(LEVELS.high, { env: false, post: false, graded: true, ao: false, bloom: false, rays: false, samples: 0 });
+}
 const EXPOSURE = 1.04;
 const look = { on: false, level: 'high', off: {}, ...LEVELS.high };
 
